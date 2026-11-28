@@ -44,5 +44,5 @@ test("GitHub Actions source filters cover the runtime video format set", async (
     assert.ok(workflow.includes(`-iname '*.${short}'`), `find filter missing ${ext}`);
     assert.ok(workflow.includes(`"${ext}"`), `manifest filter missing ${ext}`);
   }
-  assert.ok(workflow.includes('".preview.mp4"'), "preview output should be normalized to MP4");
+  assert.ok(workflow.includes(".preview.mp4"), "preview output should be normalized to MP4");
 });

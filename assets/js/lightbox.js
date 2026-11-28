@@ -10,7 +10,7 @@ import {
   getVideoPoster
 } from "./media.js";
 
-import { closePm } from "./main.js";
+import { closePm } from "./overlays.js";
 
 /* ---------- Stored Media Metadata ---------- */
 

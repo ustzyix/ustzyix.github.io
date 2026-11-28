@@ -360,7 +360,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
 
-          git add -A -- videos
+          git add -A -- videos/preview videos/posters videos/.preview-manifest.json
 
           if git diff --cached --quiet; then
             echo "No preview changes."

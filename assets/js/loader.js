@@ -266,11 +266,15 @@ export function toEntry(
   };
 }
 
-/* ---------- Lazy Loader & Idle Prefetcher for data/*.js Modules ---------- */
+/* ---------- Concurrent Loader & Prefetcher for data/*.js Modules ---------- */
+
+import { createModuleLoader } from "./module-loader.mjs";
 
 export const projectStore = new Map();
 
-const loadedModules = new Map();
+const loadProjectModule = createModuleLoader(
+  (modulePath) => import(modulePath)
+);
 
 export async function fetchProjectDetail(proj) {
   const storeKey = proj.id || proj.data;
@@ -285,60 +289,52 @@ export async function fetchProjectDetail(proj) {
     };
   }
 
-  if (!loadedModules.has(proj.data)) {
-    const modulePath =
-      `../../${proj.data.replace(/^\.?\//, "")}`;
+  const modulePath =
+    \`../../\${proj.data.replace(/^\.?\//, "")}\`;
 
-    loadedModules.set(
-      proj.data,
-      import(modulePath)
-        .then((mod) => {
-          const detail = mod.default || mod;
+  try {
+    const detail = await loadProjectModule(modulePath);
 
-          if (
-            detail &&
-            typeof detail === "object"
-          ) {
-            projectStore.set(storeKey, detail);
-            return true;
-          }
+    // Store by project key after awaiting the shared module promise.
+    // This also supports multiple project entries that reference one data file.
+    projectStore.set(storeKey, detail);
 
-          return false;
-        })
-        .catch(() => false)
-    );
+    return {
+      ok: true,
+      proj: {
+        ...proj,
+        ...detail
+      }
+    };
+  } catch {
+    return {
+      ok: false,
+      proj: {
+        ...proj,
+        ...(projectStore.get(storeKey) || {})
+      }
+    };
   }
-
-  const ok = await loadedModules.get(proj.data);
-
-  const loaded =
-    ok && projectStore.has(storeKey);
-
-  if (!loaded) {
-    loadedModules.delete(proj.data);
-  }
-
-  return {
-    ok: loaded,
-    proj: {
-      ...proj,
-      ...(projectStore.get(storeKey) || {})
-    }
-  };
 }
 
-export function prefetchProjects() {
-  PROJECTS.forEach((p) => {
-    const storeKey = p.id || p.data;
+export async function prefetchProjects() {
+  const pending = PROJECTS.filter((proj) => {
+    const storeKey = proj.id || proj.data;
+    return proj.data && !projectStore.has(storeKey);
+  });
 
-    if (
-      p.data &&
-      !projectStore.has(storeKey) &&
-      !loadedModules.has(p.data)
-    ) {
-      fetchProjectDetail(p);
+  // Limit speculative work while allowing several independent imports at once.
+  const concurrency = Math.min(3, pending.length);
+  let nextIndex = 0;
+
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (nextIndex < pending.length) {
+      const index = nextIndex++;
+      await fetchProjectDetail(pending[index]);
     }
   });
+
+  await Promise.all(workers);
 }
 
 /* ---------- Keep-Alive View Cache & Project Switcher ---------- */

@@ -173,6 +173,9 @@ jobs:
           name: generated-thumbnails
           path: .
 
+      - name: Validate downloaded thumbnails
+        run: node scripts/validate-media.mjs
+
       - name: Commit and push thumbnails
         env:
           GH_TOKEN: ${{ github.token }}

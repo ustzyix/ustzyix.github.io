@@ -68,7 +68,7 @@ After setting the URL, test representative objects:
 - A generated video preview: `https://<public-r2-origin>/videos/preview/<filename>.preview.mp4`
 - An audio file: `https://<public-r2-origin>/audio/<filename>`
 
-Check that image GET requests return 200, video requests support byte ranges (206 for a valid Range request), and the response Content-Type matches the file type. Then open an image in Lightbox and play an original video. Do not delete any Git source until all these checks pass.
+Check that image GET requests return 200, video requests support byte ranges (206 for a valid Range request), and the response Content-Type matches the file type. Then open an image in Lightbox and play an original video. Do not delete any Git source until all these checks pass.\n\nFor an automated public-origin check, configure the exact URL in `data/media-storage.js` and run:\n\n```sh\nnode scripts/validate-media.mjs --strict-generated --verify-remote\n```\n\nThe optional `--verify-remote` mode sends bounded-concurrency HTTP `HEAD` requests for every manifest original and each expected video preview. It requires HTTP 200, the expected `Content-Type`, and an `immutable` Cache-Control directive. It does not replace browser testing of CORS, video byte-range playback, or Lightbox behavior.
 
 ## Migration sequence
 

@@ -271,6 +271,7 @@ export function addCard(
   const el = document.createElement("button");
   let disposed = false;
   const posterProbes = [];
+  el._suspended = false;
 
   el.type = "button";
   el.className = "card in";
@@ -424,7 +425,7 @@ export function addCard(
     let triedWithoutCors = false;
 
     mediaEl.onerror = () => {
-      if (disposed) return;
+      if (disposed || el._suspended) return;
       if (
         mediaEl.hasAttribute("crossorigin") &&
         !triedWithoutCors
@@ -532,7 +533,7 @@ export function addCard(
   }
 
   el.onclick = () => {
-    if (!disposed && !state.modal && !state.pmOpen) {
+    if (!disposed && !el._suspended && !state.modal && !state.pmOpen) {
       select(state.entries.indexOf(it), true);
     }
   };

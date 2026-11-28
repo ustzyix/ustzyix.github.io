@@ -28,6 +28,8 @@ jobs:
         run: node scripts/validate-security.mjs
       - name: Validate workflow dependency pins
         run: node scripts/validate-workflow-pins.mjs
+      - name: Validate edge proxy configuration
+        run: node scripts/validate-edge-proxy.mjs
       - name: Install Playwright and Chromium
         run: |
           npm install --no-save --package-lock=false --ignore-scripts @playwright/test@1.65.1

@@ -16,6 +16,7 @@ A static, browser-native media archive for image and motion work. The site is bu
 - Generates lightweight MP4 video previews and WebP posters through GitHub Actions.
 - Provides a keyboard-accessible lightbox with focus management, navigation, and media information.
 - Applies a restrictive Content Security Policy (CSP) and validates the authored policy in CI.
+- Includes an optional Cloudflare Worker edge proxy for response security headers on a separately owned custom domain.
 
 The current project registry contains two gallery collections: **Archive** and **Motion**. Interactive iframe and audio playlist renderers are present in the runtime, but there are no active projects of those types in the current registry.
 
@@ -174,6 +175,10 @@ The current automated tests cover media-source resolution and parity between sup
 The site uses a CSP meta policy in `index.html`, with a CI regression check. The policy allows the current same-origin application resources and explicitly required Google Fonts origins. Inline style attributes remain allowed for runtime-applied styles; inline scripts and `eval` are not allowed by `script-src`.
 
 GitHub Pages controls HTTP response headers and TLS configuration. Repository files cannot directly configure response headers such as HSTS, `X-Frame-Options`, or `X-Content-Type-Options`, nor can they change TLS cipher suites. A CSP meta element also cannot provide every response-header feature, including `frame-ancestors`. See [docs/security-posture.md](docs/security-posture.md) for the boundary between repository and hosting controls.
+
+## Optional Edge Proxy
+
+The repository includes an optional Cloudflare Worker in `edge/` that proxies a separately owned hostname to the fixed GitHub Pages origin and adds HTTP response security headers. It does not change the current `ustzyix.github.io` deployment and cannot be activated on the GitHub-owned `github.io` hostname directly. A domain you control and Cloudflare DNS/Worker configuration are required. See [docs/edge-proxy.md](docs/edge-proxy.md) for deployment, DNS, verification, and rollback steps.
 
 ## Licensing
 

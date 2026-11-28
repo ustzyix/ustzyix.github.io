@@ -74,3 +74,10 @@ The Pillow 13.0.0 PyPI release metadata reports Trusted Publishing and provenanc
 - Project hash fragments are decoded through the shared `safeDecode` helper. Malformed percent-encoding is preserved as an unmatched identifier rather than throwing during application startup or a hash-change event.
 - Runtime HTML templates continue to escape text and attribute values before assigning `innerHTML`; iframe sources are parsed as URLs and restricted to same-origin HTTP(S) or explicitly allowlisted HTTPS hosts. The external iframe host allowlist remains empty.
 - Node tests cover CSP allowlist regressions and malformed hash decoding. These tests validate code contracts; they do not replace browser-based testing or a deployed response-header scan.
+
+
+## Optional edge response-header layer
+
+An optional Cloudflare Worker implementation is maintained in `edge/`. It is not active on the current GitHub Pages hostname. The Worker uses a fixed `https://ustzyix.github.io` upstream, accepts only GET/HEAD, forwards byte-range and cache-validation request headers, and does not forward cookies or authorization. It adds a response CSP with `frame-ancestors 'none'`, framing/content-type protections, a referrer policy, a restrictive permissions policy, and one-year HSTS on HTTPS requests.
+
+The Worker can only front a hostname controlled by the repository owner and routed through Cloudflare. It does not configure GitHub's `github.io` DNS, and committing Worker code does not deploy or activate it. Follow [docs/edge-proxy.md](edge-proxy.md) for the custom-domain prerequisite, staged deployment, verification, and rollback. HSTS `includeSubDomains` and preload remain intentionally disabled pending a domain-wide review.

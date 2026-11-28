@@ -28,8 +28,28 @@ for (const name of workflowFiles) {
 }
 
 const thumbnailWorkflow = await readFile(new URL("make-thumbs.yml", workflowDir), "utf8");
-if (!/pip install[^\n]*--only-binary=:all:[^\n]*Pillow==\d+\.\d+\.\d+/.test(thumbnailWorkflow)) {
-  errors.push("make-thumbs.yml must install Pillow with an exact version and --only-binary=:all:.");
+const requirements = await readFile(new URL("../requirements-media.txt", import.meta.url), "utf8");
+if (!/Pillow==13\.0\.0\s+\\\s*--hash=sha256:[a-f0-9]{64}/m.test(requirements)) {
+  errors.push("requirements-media.txt must pin Pillow 13.0.0 with a SHA-256 wheel hash.");
+}
+if (!/pip install[^\n]*--require-hashes[^\n]*--only-binary=:all:[^\n]*--no-deps[^\n]*-r requirements-media\.txt/.test(thumbnailWorkflow)) {
+  errors.push("make-thumbs.yml must install the hashed Pillow lock with --require-hashes, binary-only, and --no-deps.");
+}
+
+for (const name of ["make-thumbs.yml", "video-preview.yml"]) {
+  const content = await readFile(new URL(name, workflowDir), "utf8");
+  if (!content.includes("runs-on: ubuntu-24.04")) {
+    errors.push(`${name} must use the pinned ubuntu-24.04 runner image family.`);
+  }
+  if (!/uses:\s*actions\/attest@[a-f0-9]{40}/.test(content)) {
+    errors.push(`${name} must generate a SHA-pinned GitHub artifact attestation.`);
+  }
+  if (!content.includes("gh attestation verify") || !content.includes("node scripts/artifact-manifest.mjs verify")) {
+    errors.push(`${name} must verify artifact provenance and per-file SHA-256 integrity before publishing.`);
+  }
+  if (!content.includes("node scripts/artifact-manifest.mjs create")) {
+    errors.push(`${name} must create an artifact integrity manifest before upload.`);
+  }
 }
 
 if (errors.length) {
@@ -37,5 +57,5 @@ if (errors.length) {
   for (const error of errors) console.error("ERROR: " + error);
   process.exitCode = 1;
 } else {
-  console.log(`Workflow dependency validation: passed (${workflowFiles.length} workflow file(s), ${checkedActions} pinned action(s)).`);
+  console.log(`Workflow dependency validation: passed (${workflowFiles.length} workflow file(s), ${checkedActions} pinned action(s), Pillow hash lock, artifact attestations).`);
 }

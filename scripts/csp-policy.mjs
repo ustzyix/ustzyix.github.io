@@ -1,5 +1,5 @@
 /* Strict allowlist validation for the site's meta-delivered CSP. */
-const ALLOWED_DIRECTIVES = Object.freeze({
+const BASE_ALLOWED_DIRECTIVES = Object.freeze({
   "default-src": ["'self'"],
   "script-src": ["'self'"],
   "style-src": ["'self'", "https://fonts.googleapis.com"],
@@ -14,7 +14,28 @@ const ALLOWED_DIRECTIVES = Object.freeze({
   "form-action": ["'self'"]
 });
 
-export function validateCspPolicy(policy) {
+export function validateCspPolicy(policy, mediaOrigin = "") {
+  const allowedDirectives = Object.fromEntries(
+    Object.entries(BASE_ALLOWED_DIRECTIVES).map(([name, values]) => [name, [...values]])
+  );
+
+  if (mediaOrigin) {
+    let mediaSource;
+    try {
+      const parsed = new URL(mediaOrigin);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        throw new TypeError("Media origin must be an HTTPS origin.");
+      }
+      mediaSource = parsed.hostname.endsWith(".r2.dev")
+        ? "https://*.r2.dev"
+        : parsed.origin;
+    } catch {
+      return ["Configured media origin must be a valid HTTPS origin."];
+    }
+    allowedDirectives["img-src"] = ["'self'", "data:", "blob:", mediaSource];
+    allowedDirectives["media-src"] = ["'self'", "blob:", mediaSource];
+  }
+
   const errors = [];
   if (typeof policy !== "string" || !policy.trim()) {
     return ["CSP policy is empty."];
@@ -22,7 +43,7 @@ export function validateCspPolicy(policy) {
 
   const directives = new Map();
   for (const rawDirective of policy.split(";")) {
-    const tokens = rawDirective.trim().split(/\s+/).filter(Boolean);
+    const tokens = rawDirective.trim().split(/\\s+/).filter(Boolean);
     if (!tokens.length) continue;
     const name = tokens.shift().toLowerCase();
 
@@ -33,14 +54,14 @@ export function validateCspPolicy(policy) {
     directives.set(name, tokens);
   }
 
-  for (const name of Object.keys(ALLOWED_DIRECTIVES)) {
+  for (const name of Object.keys(allowedDirectives)) {
     if (!directives.has(name)) {
       errors.push("CSP is missing required directive: " + name);
     }
   }
 
   for (const [name, values] of directives) {
-    const allowed = ALLOWED_DIRECTIVES[name];
+    const allowed = allowedDirectives[name];
     if (!allowed) {
       errors.push("CSP contains an unreviewed directive: " + name);
       continue;

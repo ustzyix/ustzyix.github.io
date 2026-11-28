@@ -2,20 +2,24 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { normalizeMediaBaseUrl } from "../assets/js/media-source.mjs";
+import { expectedRemoteMediaObjects, verifyRemoteMedia } from "./media-remote-check.mjs";
 
 const ROOT = process.cwd();
 const strictGenerated = process.argv.includes("--strict-generated");
+const verifyRemote = process.argv.includes("--verify-remote");
 const errors = [];
 const warnings = [];
 
 const storageSource = await readFile(path.join(ROOT, "data/media-storage.js"), "utf8");
 const storageMatch = storageSource.match(/export\s+const\s+MEDIA_STORAGE_BASE_URL\s*=\s*(["'])(.*?)\1\s*;/);
 let remoteStorageEnabled = false;
+let remoteStorageBaseUrl = "";
 if (!storageMatch) {
   errors.push("data/media-storage.js must export MEDIA_STORAGE_BASE_URL as a string.");
 } else {
   try {
-    remoteStorageEnabled = Boolean(normalizeMediaBaseUrl(storageMatch[2]));
+    remoteStorageBaseUrl = normalizeMediaBaseUrl(storageMatch[2]);
+    remoteStorageEnabled = Boolean(remoteStorageBaseUrl);
   } catch (error) {
     errors.push("Invalid MEDIA_STORAGE_BASE_URL: " + error.message);
   }
@@ -196,6 +200,21 @@ for (const [folder, expected, pattern] of [
   for (const file of files) {
     if (pattern(file) && !expected.has(file)) {
       reportGeneratedIssue(`Orphaned generated asset: ${folder}/${file}`);
+    }
+  }
+}
+
+
+if (verifyRemote) {
+  if (!remoteStorageEnabled) {
+    errors.push("--verify-remote requires a non-empty MEDIA_STORAGE_BASE_URL.");
+  } else {
+    try {
+      const remoteObjects = expectedRemoteMediaObjects({ images, videos, audio });
+      const verified = await verifyRemoteMedia(remoteStorageBaseUrl, remoteObjects);
+      console.log(`Remote media verification: passed (${verified} object(s), HTTP HEAD, Content-Type, immutable cache metadata).`);
+    } catch (error) {
+      errors.push(error.message);
     }
   }
 }

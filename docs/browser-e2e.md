@@ -13,6 +13,12 @@ The smoke suite verifies:
 
 The suite intentionally tests user-visible flows rather than internal module functions. It does not replace unit tests, accessibility audits, security validation, or a full cross-browser matrix.
 
+## Manifest cache-busting
+
+The thumbnail/media generation workflow writes `MEDIA_MANIFEST_VERSION` into `data/thumbs.js` using the source commit SHA. Runtime-generated local image, video, preview, poster, and manifest-discovered audio URLs receive that revision as a `v` query parameter. When a media commit replaces a file without changing its filename, the next generated manifest changes the URL and avoids reusing the previous cached asset. Explicit absolute media URLs and data/blob URLs are left unchanged.
+
+The media validator requires a full 40-character revision, and Runtime Tests cover query-string/fragment handling, invalid revisions, and the workflow's version source. The version is a cache key, not a security or integrity signature.
+
 ## Parallel project-data loading
 
 At startup, the active project's data import begins first. The prefetch scheduler then starts other project-data imports concurrently, with a maximum of three workers. Requests for the same module share one in-flight promise, and failed imports are evicted so a later project selection or prefetch can retry them. This applies only to small project metadata modules; image and video loading retain their existing lazy-loading behavior.

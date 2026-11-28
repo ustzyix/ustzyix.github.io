@@ -1,6 +1,6 @@
 /* Project media normalization, detail loading, folder discovery, and view lifecycle. */
 import { GALLERY as G } from "../../data/projects.js";
-import { THUMBS_MAP, MEDIA_MANIFEST } from "../../data/thumbs.js";
+import { THUMBS_MAP } from "../../data/thumbs.js";
 
 import {
   $, state, body, stage, canvas,
@@ -506,6 +506,8 @@ export async function loadProject(baseProj, pushHash) {
     updateCount(
       `Could not load ${proj.data} — check file syntax.`
     );
+    viewEl.remove();
+    if (state.activeViewEl === viewEl) state.activeViewEl = null;
 
     return;
   }

@@ -32,6 +32,10 @@ test("preserves existing query parameters and URL fragments", () => {
     appendCacheVersion("./media/file.mp4?download=1#preview", VERSION),
     `./media/file.mp4?download=1&v=${VERSION}#preview`
   );
+  assert.equal(
+    appendCacheVersion("./media/file.mp4?v=old&download=1", VERSION),
+    `./media/file.mp4?download=1&v=${VERSION}`
+  );
 });
 
 test("does not alter data/blob URLs or accept malformed revisions", () => {

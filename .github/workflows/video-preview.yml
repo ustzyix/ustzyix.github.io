@@ -145,10 +145,10 @@ jobs:
               }
 
           source_list.write_bytes(
-              b"".join(os.fsencode(source.name) + b"\\0" for source in sources)
+              b"".join(os.fsencode(source.name) + b"\0" for source in sources)
           )
           changed_list.write_bytes(
-              b"".join(os.fsencode(name) + b"\\0" for name in changed)
+              b"".join(os.fsencode(name) + b"\0" for name in changed)
           )
           manifest_temp.write_text(
               json.dumps(next_manifest, ensure_ascii=False, indent=2) + "\n",

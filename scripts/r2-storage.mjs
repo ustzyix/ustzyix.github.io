@@ -104,7 +104,7 @@ async function walkFiles(directory, allowedExtensions, output = []) {
 
 export async function collectR2UploadFiles(mode, root = process.cwd()) {
   const files = [];
-  if (mode === "upload-sources") {
+  if (mode === "upload-sources" || mode === "upload-all") {
     for (const folder of ["images", "audio"]) {
       const found = await walkFiles(path.join(root, folder), EXTENSIONS[folder]);
       files.push(...found);
@@ -123,17 +123,18 @@ export async function collectR2UploadFiles(mode, root = process.cwd()) {
         files.push(path.join(videoDir, entry.name));
       }
     }
-  } else if (mode === "upload-previews") {
+  }
+  if (mode === "upload-previews" || mode === "upload-all") {
     await walkFiles(
       path.join(root, "videos", "preview"),
       new Set([".mp4"]),
       files
     );
-  } else {
-    throw new TypeError("Mode must be upload-sources or upload-previews.");
+  } else if (mode !== "upload-sources" && mode !== "upload-all") {
+    throw new TypeError("Mode must be upload-sources, upload-previews, or upload-all.");
   }
 
-  return files.sort((a, b) => a.localeCompare(b));
+  return [...new Set(files)].sort((a, b) => a.localeCompare(b));
 }
 
 function runAws(args, env) {

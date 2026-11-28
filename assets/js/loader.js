@@ -2,8 +2,6 @@
 import { GALLERY as G } from "../../data/projects.js";
 import { MEDIA_MANIFEST_VERSION, mediaManifestReady } from "./media-manifest.mjs";
 
-let THUMBS_MAP = {};
-
 import {
   $, state, body, stage, canvas,
   viewCache, MAX_CACHED_VIEWS,
@@ -31,6 +29,8 @@ import {
   updateCount, layout, scheduleLayout,
   mountInteractive, mountPlaylist, addCard
 } from "./renderers.js";
+
+let THUMBS_MAP = {};
 
 const PROJECTS = G.projects || [];
 

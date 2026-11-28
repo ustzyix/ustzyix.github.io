@@ -1,6 +1,21 @@
 /* Pure media URL and video pipeline contract; safe to exercise in Node tests. */
 export const VIDEO_FORMATS = Object.freeze([".mp4", ".webm", ".mov", ".m4v"]);
 
+/* Add a stable manifest revision to generated/local asset URLs. */
+export function appendCacheVersion(value, version) {
+  if (typeof value !== "string" || !value || !/^[a-f0-9]{40}$/i.test(String(version || ""))) {
+    return value;
+  }
+  if (/^(?:data|blob):/i.test(value)) return value;
+
+  const hashIndex = value.indexOf("#");
+  const resource = hashIndex >= 0 ? value.slice(0, hashIndex) : value;
+  const fragment = hashIndex >= 0 ? value.slice(hashIndex) : "";
+  const separator = resource.includes("?") ? "&" : "?";
+
+  return `${resource}${separator}v=${encodeURIComponent(version)}${fragment}`;
+}
+
 export function isPipelineVideo(file) {
   return typeof file === "string" &&
     VIDEO_FORMATS.includes(file.slice(file.lastIndexOf(".")).toLowerCase());

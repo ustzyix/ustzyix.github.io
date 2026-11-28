@@ -20,10 +20,12 @@ This repository has an optional R2 storage origin. The integration is deliberate
    - `R2_BUCKET`: the exact bucket name.
    - `R2_ACCESS_KEY_ID`: the R2 S3 Access Key ID.
    - `R2_SECRET_ACCESS_KEY`: the R2 S3 Secret Access Key.
+   - `R2_READ_ACCESS_KEY_ID`: a separate R2 Object Read Only key for CI jobs that restore missing originals before regenerating thumbnails/previews.
+   - `R2_READ_SECRET_ACCESS_KEY`: the matching read-only secret key.
 4. The media workflows upload originals from `images/`, root-level video files in `videos/`, and `audio/`. The video workflow separately uploads generated files in `videos/preview/`.
 5. Review the workflow logs. Each object must pass the S3 `HeadObject` size and SHA-256 metadata verification before the upload job succeeds.
 
-The workflows use the AWS CLI S3 interface against the account-specific R2 endpoint. The AWS CLI handles multipart transfers for large files. The GitHub Actions jobs receive only the credentials needed for the upload; credentials are not exposed to browser code.
+The workflows use the AWS CLI S3 interface against the account-specific R2 endpoint. The AWS CLI handles multipart transfers for large files. The GitHub Actions upload jobs receive the read/write token; media-generation jobs receive only the separate read-only token. Credentials are not exposed to browser code. Missing source files are restored from the existing `MEDIA_MANIFEST` before regeneration, and downloads are verified against the SHA-256 metadata written during upload.
 
 ## Public delivery URL and CSP
 
@@ -38,6 +40,24 @@ The current CSP permits `https://*.r2.dev` only for `img-src` and `media-src`; i
 **Important:** Cloudflare documents `r2.dev` as a development endpoint. It is rate-limited and does not support Cloudflare Cache, WAF, or bot-management features. It is therefore suitable for a connectivity test, not the final production configuration. Cloudflare Cache and its access-control features require a Custom Domain attached to the bucket. Hotlink Protection must be configured at the Cloudflare zone/custom-domain layer; it is not enabled by this repository uploader.
 
 Because there is currently no user-owned domain, production cache and hotlink protection cannot yet be enabled. Keep `MEDIA_STORAGE_BASE_URL` empty until the R2 public URL has been tested. Do not point the live site at an unverified bucket.
+
+## R2 CORS policy
+
+The video elements use anonymous cross-origin media requests. Configure a bucket CORS policy so the GitHub Pages origin can read media and byte-range response headers. In R2 → bucket → Settings → CORS Policy, add:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://ustzyix.github.io"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range", "If-Range", "If-None-Match"],
+    "ExposeHeaders": ["Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Cache-Control"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+This policy grants browser read access only from the current site origin. It does not make a private bucket public, and it is not hotlink protection or authentication. If the site is later served from another hostname, add that exact origin rather than using `*`.
 
 ## Browser verification
 

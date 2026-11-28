@@ -16,6 +16,7 @@ import {
 import { discoverFiles } from "./manifest.js";
 import { MEDIA_STORAGE_BASE_URL } from "../../data/media-storage.js";
 import { resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
+import { createModuleLoader } from "./module-loader.mjs";
 export { discoverFiles };
 import {
   registerViewLifecycle,
@@ -268,7 +269,6 @@ export function toEntry(
 
 /* ---------- Concurrent Loader & Prefetcher for data/*.js Modules ---------- */
 
-import { createModuleLoader } from "./module-loader.mjs";
 
 export const projectStore = new Map();
 

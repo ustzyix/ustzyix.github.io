@@ -30,8 +30,15 @@ test("rejects unreviewed wildcard and broad scheme sources", () => {
 
 test("allows R2 development origin only for image and media directives", () => {
   assert.deepEqual(validateCspPolicy(validPolicy), []);
+  assert.deepEqual(validateCspPolicy(validPolicy, "https://pub-example.r2.dev"), []);
   const unsafe = validPolicy.replace("script-src 'self'", "script-src 'self' https://*.r2.dev");
   assert.ok(validateCspPolicy(unsafe).some((error) => error.includes("script-src")));
+});
+
+test("requires an exact CSP source when a custom media hostname is configured", () => {
+  assert.ok(validateCspPolicy(validPolicy, "https://media.example.net").some((error) => error.includes("unapproved source")));
+  const exact = validPolicy.replaceAll("https://*.r2.dev", "https://media.example.net");
+  assert.deepEqual(validateCspPolicy(exact, "https://media.example.net"), []);
 });
 
 test("rejects unsafe script execution allowances", () => {

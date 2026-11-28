@@ -269,7 +269,6 @@ export function toEntry(
 
 /* ---------- Concurrent Loader & Prefetcher for data/*.js Modules ---------- */
 
-
 export const projectStore = new Map();
 
 const loadProjectModule = createModuleLoader(
@@ -290,7 +289,7 @@ export async function fetchProjectDetail(proj) {
   }
 
   const modulePath =
-    \`../../\${proj.data.replace(/^\.?\//, "")}\`;
+    "../../" + proj.data.replace(/^\\.?\\//, "");
 
   try {
     const detail = await loadProjectModule(modulePath);

@@ -1,6 +1,6 @@
 /* Project media normalization, detail loading, folder discovery, and view lifecycle. */
 import { GALLERY as G } from "../../data/projects.js";
-import { THUMBS_MAP } from "../../data/thumbs.js";
+import { MEDIA_MANIFEST_VERSION, THUMBS_MAP } from "../../data/thumbs.js";
 
 import {
   $, state, body, stage, canvas,
@@ -15,7 +15,7 @@ import {
 } from "./media.js";
 import { discoverFiles } from "./manifest.js";
 import { MEDIA_STORAGE_BASE_URL } from "../../data/media-storage.js";
-import { resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
+import { appendCacheVersion, resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
 import { createModuleLoader } from "./module-loader.mjs";
 export { discoverFiles };
 import {
@@ -183,7 +183,10 @@ export function toEntry(
   // Original source remains the canonical source.
   const src =
     p.src ||
-    resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL);
+    appendCacheVersion(
+      resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL),
+      MEDIA_MANIFEST_VERSION
+    );
 
   // Preview may be explicitly declared in project data.
   // MP4 files use the GitHub Actions naming convention.
@@ -196,13 +199,19 @@ export function toEntry(
 
   if (isVid) {
     if (rawPreview) {
-      previewSrc = resolveMediaSource(
+      const resolvedPreview = resolveMediaSource(
         rawPreview,
         fDir,
         MEDIA_STORAGE_BASE_URL
       );
+      previewSrc = isDirectUrl(rawPreview)
+        ? resolvedPreview
+        : appendCacheVersion(resolvedPreview, MEDIA_MANIFEST_VERSION);
     } else if (resolveVideoPreview(file, fDir, MEDIA_STORAGE_BASE_URL)) {
-      previewSrc = resolveVideoPreview(file, fDir, MEDIA_STORAGE_BASE_URL);
+      previewSrc = appendCacheVersion(
+        resolveVideoPreview(file, fDir, MEDIA_STORAGE_BASE_URL),
+        MEDIA_MANIFEST_VERSION
+      );
     } else {
       previewSrc = src;
     }
@@ -232,6 +241,10 @@ export function toEntry(
     explicitThumb,
     isVid,
     allowVidThumb
+  ).map((url) =>
+    isDirectUrl(url)
+      ? url
+      : appendCacheVersion(url, MEDIA_MANIFEST_VERSION)
   );
 
   const thumb =

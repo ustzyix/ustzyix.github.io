@@ -11,15 +11,19 @@ test("serves the archive and loads its first image without runtime errors", asyn
     }
   });
 
-  const manifestRequest = page.waitForRequest((request) =>
-    new URL(request.url()).pathname === "/data/thumbs.js"
+  const manifestResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/data/thumbs.js"
   );
 
   await page.goto("/#archive-01");
 
-  const requestedManifest = await manifestRequest;
+  const loadedManifest = await manifestResponse;
   const manifestVersion = await page.locator('meta[name="media-manifest-version"]').getAttribute("content");
-  expect(new URL(requestedManifest.url()).searchParams.get("v")).toBe(manifestVersion);
+  expect(loadedManifest.ok()).toBe(true);
+  expect(new URL(loadedManifest.url()).searchParams.get("v")).toBe(manifestVersion);
+  expect(await loadedManifest.text()).toContain(
+    `export const MEDIA_MANIFEST_VERSION = "${manifestVersion}";`
+  );
 
   await expect(page).toHaveTitle(/ustzyix/);
   await expect(page.locator(".card").first()).toBeVisible();

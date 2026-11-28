@@ -56,3 +56,24 @@ test("GitHub Actions source discovery matches the runtime video format set", asy
   assert.ok(!workflow.includes('find "$VIDEO_DIR"'), "source discovery must not use the broken find path");
   assert.ok(workflow.includes(".preview.mp4"), "preview output should be normalized to MP4");
 });
+
+test("media generation workflows use independent concurrency groups and preserve remote-only sources", async () => {
+  const thumbnailsWorkflow = await readFile(new URL("../.github/workflows/make-thumbs.yml", import.meta.url), "utf8");
+  const videoWorkflow = await readFile(new URL("../.github/workflows/video-preview.yml", import.meta.url), "utf8");
+  const concurrencyGroup = (source) => source.match(/^  group:\s*(.+)$/m)?.[1]?.trim();
+
+  const thumbnailGroup = concurrencyGroup(thumbnailsWorkflow);
+  const videoGroup = concurrencyGroup(videoWorkflow);
+  assert.ok(thumbnailGroup, "thumbnail workflow concurrency group missing");
+  assert.ok(videoGroup, "video workflow concurrency group missing");
+  assert.notEqual(thumbnailGroup, videoGroup, "independent media workflows must not cancel each other's pending runs");
+
+  assert.ok(
+    videoWorkflow.includes("git add -A -- videos/preview videos/posters videos/.preview-manifest.json"),
+    "video publishing must stage generated derivatives only"
+  );
+  assert.ok(
+    !videoWorkflow.includes("git add -A -- videos\\n"),
+    "video publishing must never stage restored original source videos"
+  );
+});

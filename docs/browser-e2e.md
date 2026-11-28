@@ -9,9 +9,9 @@ The smoke suite verifies:
 1. The static site serves, the default Archive renders, the first image loads, the CSP meta policy exists, and no page exception or same-origin HTTP error occurs during startup.
 2. A media card opens the Lightbox, Escape closes it, and keyboard focus returns to the card that opened it.
 3. The project picker filters for Motion, switches the URL hash to `#videos-01`, renders media cards, and closes the picker.
-4. The layout control switches from Scatter to Grid and back.
+4. The layout control switches from Scatter to Grid and back.\n5. The Motion gallery loads its muted preview from Cloudflare R2, opens the original R2 video in Lightbox, advances playback, and seeks to a different timestamp.
 
-The suite intentionally tests user-visible flows rather than internal module functions. It does not replace unit tests, accessibility audits, security validation, or a full cross-browser matrix.
+The video playback test requires the configured public R2 origin and its media objects to be reachable from the CI browser. It exercises the browser media pipeline (metadata, decoding, playback, and seeking), not only HTTP HEAD availability. The suite intentionally tests user-visible flows rather than internal module functions. It does not replace unit tests, accessibility audits, security validation, or a full cross-browser matrix.
 
 ## Manifest cache-busting
 

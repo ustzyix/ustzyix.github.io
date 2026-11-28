@@ -21,7 +21,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: media-generated-assets
+  group: video-preview-generated-assets
   cancel-in-progress: false
 
 jobs:

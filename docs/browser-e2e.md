@@ -15,9 +15,9 @@ The suite intentionally tests user-visible flows rather than internal module fun
 
 ## Manifest cache-busting
 
-The thumbnail/media generation workflow writes `MEDIA_MANIFEST_VERSION` into `data/thumbs.js` using the source commit SHA. Runtime-generated local image, video, preview, poster, and manifest-discovered audio URLs receive that revision as a `v` query parameter. When a media commit replaces a file without changing its filename, the next generated manifest changes the URL and avoids reusing the previous cached asset. Explicit absolute media URLs and data/blob URLs are left unchanged.
+The thumbnail/media generation workflow writes `MEDIA_MANIFEST_VERSION` into `data/thumbs.js` and updates the matching version meta tag and module-preload URL in `index.html`, using the source commit SHA. Runtime imports the manifest through a dynamic URL containing that revision, so the manifest module itself is fetched under a new cache key after media changes. Runtime-generated local image, video, preview, poster, and manifest-discovered audio URLs receive the same revision as a `v` query parameter. This also invalidates media URLs when a file is replaced without changing its filename. Explicit absolute media URLs and data/blob URLs are left unchanged.
 
-The media validator requires a full 40-character revision, and Runtime Tests cover query-string/fragment handling, invalid revisions, and the workflow's version source. The version is a cache key, not a security or integrity signature.
+The media validator requires the HTML bootstrap, module-preload URL, and generated manifest revision to match. Runtime Tests cover query-string/fragment handling, invalid revisions, versioned module requests in Chromium, and the workflow's version source. The version is a cache key, not a security or integrity signature.
 
 ## Parallel project-data loading
 

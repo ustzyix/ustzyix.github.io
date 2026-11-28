@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readdir, readFile } from "node:fs/promises";
+import { validateWorkflowGovernance } from "./workflow-governance.mjs";
 
 const workflowDir = new URL("../.github/workflows/", import.meta.url);
 const entries = await readdir(workflowDir);
@@ -9,6 +10,7 @@ let checkedActions = 0;
 
 for (const name of workflowFiles) {
   const content = await readFile(new URL(name, workflowDir), "utf8");
+  errors.push(...validateWorkflowGovernance(name, content).map((error) => `${name}: ${error}`));
   const lines = content.split(/\r?\n/);
 
   for (let index = 0; index < lines.length; index += 1) {

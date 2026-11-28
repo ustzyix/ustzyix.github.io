@@ -49,6 +49,13 @@ const jobBlock = (content, jobName) => {
   return next < 0 ? rest : rest.slice(0, next + 1);
 };
 
+const r2Uploader = await readFile(new URL("../scripts/r2-storage.mjs", import.meta.url), "utf8");
+if (!r2Uploader.includes("public, max-age=31536000, immutable")
+    || !r2Uploader.includes('"s3api", "head-object"')
+    || !r2Uploader.includes("Metadata?.sha256")
+    || r2Uploader.includes('"s3api", "delete-object"')) {
+  errors.push("R2 transfer must apply immutable cache metadata, verify SHA-256, and avoid remote deletion.");
+}
 for (const [name, buildJob, attestJob, publishJob, workflowPath] of [
   ["make-thumbs.yml", "build-thumbs", "attest-thumbnails", "publish-thumbnails", ".github/workflows/make-thumbs.yml"],
   ["video-preview.yml", "generate-previews", "attest-previews", "publish-previews", ".github/workflows/video-preview.yml"]
@@ -70,6 +77,9 @@ for (const [name, buildJob, attestJob, publishJob, workflowPath] of [
   const build = jobBlock(content, buildJob);
   const attest = jobBlock(content, attestJob);
   const publish = jobBlock(content, publishJob);
+  const uploadJobName = name === "make-thumbs.yml" ? "upload-r2-sources" : "upload-r2-media";
+  const upload = jobBlock(content, uploadJobName);
+  const downloadMode = name === "make-thumbs.yml" ? "download-images" : "download-videos";
   if (!build || /id-token:\s*write|attestations:\s*write|contents:\s*write/.test(build)) {
     errors.push(`${name} processing job must not receive OIDC, attestation-write, or repository-write permissions.`);
   }
@@ -80,6 +90,16 @@ for (const [name, buildJob, attestJob, publishJob, workflowPath] of [
   if (!publish.includes(`needs: ${attestJob}`) || !publish.includes("contents: write")
       || !publish.includes("attestations: read")) {
     errors.push(`${name} publishing job must depend on attestation and scope write/read permissions.`);
+  }
+  if (!build.includes("R2_READ_ACCESS_KEY_ID") || !build.includes("R2_READ_SECRET_ACCESS_KEY")
+      || !build.includes("node scripts/r2-storage.mjs " + downloadMode)) {
+    errors.push(name + " must restore absent sources using separate read-only R2 credentials.");
+  }
+  if (!upload.includes("if: github.ref == 'refs/heads/main'")
+      || !upload.includes("contents: read") || !upload.includes("persist-credentials: false")
+      || !upload.includes("R2_ACCESS_KEY_ID") || !upload.includes("R2_SECRET_ACCESS_KEY")
+      || !upload.includes("node scripts/r2-storage.mjs")) {
+    errors.push(name + " must isolate R2 upload credentials in a main-only read-only repository job.");
   }
   if (!content.includes(`--signer-workflow "$GITHUB_REPOSITORY/${workflowPath}"`)) {
     errors.push(`${name} must verify attestations from its exact workflow identity.`);

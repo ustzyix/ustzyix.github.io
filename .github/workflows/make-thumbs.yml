@@ -186,6 +186,7 @@ jobs:
           subject-path: .ci-thumb-artifact-manifest.json
 
   publish-thumbnails:
+    if: github.ref == 'refs/heads/main'
     needs: attest-thumbnails
     runs-on: ubuntu-24.04
     permissions:

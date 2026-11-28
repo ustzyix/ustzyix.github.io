@@ -23,4 +23,4 @@ jobs:
       - name: Test media runtime contracts
         run: node --test test/*.test.mjs
       - name: Validate repository media
-        run: node scripts/validate-media.mjs
+        run: node scripts/validate-media.mjs --strict-generated

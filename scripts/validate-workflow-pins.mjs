@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 const workflowDir = new URL("../.github/workflows/", import.meta.url);
 const entries = await readdir(workflowDir);

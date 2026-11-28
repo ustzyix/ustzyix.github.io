@@ -40,3 +40,11 @@ jobs:
         # Generated preview/poster completeness is enforced by the video generator
         # after it creates outputs; PR runtime tests may not contain those assets yet.
         run: node scripts/validate-media.mjs
+      - name: Verify configured public R2 origin
+        run: |
+          set -euo pipefail
+          if grep -Eq 'MEDIA_STORAGE_BASE_URL.*https://' data/media-storage.js; then
+            node scripts/validate-media.mjs --verify-remote
+          else
+            echo "Public R2 verification skipped: MEDIA_STORAGE_BASE_URL is not configured."
+          fi

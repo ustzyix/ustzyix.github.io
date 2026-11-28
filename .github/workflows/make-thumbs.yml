@@ -10,8 +10,7 @@ on:
       - '.github/workflows/make-thumbs.yml'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: media-generated-assets
@@ -20,11 +19,14 @@ concurrency:
 jobs:
   build-thumbs:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -143,10 +145,42 @@ jobs:
       - name: Validate media manifest and thumbnails
         run: node scripts/validate-media.mjs
 
+      - name: Upload generated thumbnails
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-thumbnails
+          path: |
+            thumbs/
+            data/thumbs.js
+          retention-days: 1
+
+  publish-thumbnails:
+    needs: build-thumbs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download generated thumbnails
+        uses: actions/download-artifact@v4
+        with:
+          name: generated-thumbnails
+          path: .
+
       - name: Commit and push thumbnails
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
           git add thumbs data/thumbs.js
           if ! git diff --cached --quiet; then
             git commit -m "chore: update thumbs and data/thumbs.js [skip ci]"
@@ -154,13 +188,13 @@ jobs:
             for attempt in 1 2 3; do
               git fetch origin
 
-              if ! git rebase origin/main; then
+              if ! git rebase origin/$GITHUB_REF_NAME; then
                 git rebase --abort || true
                 echo "::error::Could not rebase generated thumbnails."
                 exit 1
               fi
 
-              if git push origin HEAD:main; then
+              if git push origin "HEAD:$GITHUB_REF_NAME"; then
                 echo "Thumbnails and media manifest committed successfully."
                 exit 0
               fi

@@ -9,6 +9,8 @@ import { layout, scheduleLayout, par } from "./renderers.js";
 import {
   fetchProjectDetail, prefetchProjects, loadProject, projectStore
 } from "./loader.js";
+import { closePm } from "./overlays.js";
+export { closePm };
 
 const PROJECTS = GALLERY.projects || [];
 
@@ -181,19 +183,6 @@ export function openPm() {
     $("#pmX").focus({ preventScroll: true });
     scheduleIdle(prefetchProjects);
   });
-}
-
-export function closePm() {
-  if (!state.pmOpen) return;
-  state.pmOpen = false;
-  topBar.inert = false;
-  stage.inert = false;
-  const trigger = $("#projBtn");
-  trigger.setAttribute("aria-expanded", "false");
-  body.classList.remove("modal-active");
-  pm.classList.remove("open");
-  syncCardVideos(false);
-  trigger.focus({ preventScroll: true });
 }
 
 $("#pmSearch").addEventListener("input", filterProjectList);

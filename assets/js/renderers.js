@@ -9,7 +9,8 @@ import {
   getVideoPoster,
   cacheVideoPoster,
   captureVideoPoster,
-  vidObs
+  vidObs,
+  visibleVideos
 } from "./media.js";
 
 import { select } from "./lightbox.js";

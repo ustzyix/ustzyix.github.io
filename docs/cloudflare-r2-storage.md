@@ -37,7 +37,7 @@ export const MEDIA_STORAGE_BASE_URL = "https://pub-xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 The current CSP permits `https://*.r2.dev` only for `img-src` and `media-src`; it does not permit R2 to load scripts, styles, frames, or make API connections.
 
-**Important:** Cloudflare documents `r2.dev` as a development endpoint. It is rate-limited and does not support Cloudflare Cache, WAF, or bot-management features. It is therefore suitable for a connectivity test, not the final production configuration. Cloudflare Cache and its access-control features require a Custom Domain attached to the bucket. Hotlink Protection must be configured at the Cloudflare zone/custom-domain layer; it is not enabled by this repository uploader.
+**Important:** Cloudflare documents `r2.dev` as a development endpoint. It is rate-limited and does not support Cloudflare Cache, WAF, or bot-management features. It is therefore suitable for a connectivity test, not the final production configuration. Cloudflare Cache and its access-control features require a Custom Domain attached to the bucket. Hotlink Protection must be configured at the Cloudflare zone/custom-domain layer; it is not enabled by this repository uploader. Cloudflare's built-in Hotlink Protection checks the Referer and supports image extensions (GIF, ICO, JPG, JPEG, PNG); it does not protect video or audio objects, and it is not a replacement for access control.
 
 Because there is currently no user-owned domain, production cache and hotlink protection cannot yet be enabled. Keep `MEDIA_STORAGE_BASE_URL` empty until the R2 public URL has been tested. Do not point the live site at an unverified bucket.
 

@@ -32,8 +32,19 @@ test("generated manifest exports a full commit-SHA cache version", async () => {
   assert.ok(match, "MEDIA_MANIFEST_VERSION must be a 40-character commit SHA");
 });
 
-test("thumbnail workflow derives the manifest revision from the source commit", async () => {
+test("thumbnail workflow derives and publishes the manifest revision", async () => {
   const workflow = await readFile(new URL("../.github/workflows/make-thumbs.yml", import.meta.url), "utf8");
   assert.match(workflow, /MEDIA_MANIFEST_VERSION:\s*\$\{\{\s*github\.sha\s*\}\}/);
   assert.match(workflow, /export const MEDIA_MANIFEST_VERSION =/);
+  assert.match(workflow, /git add thumbs data\\/thumbs\\.js index\\.html/);
+  assert.match(workflow, /artifact-manifest\\.mjs (?:create|verify).*index\\.html/);
+});
+
+test("HTML bootstrap and module preload use the generated manifest revision", async () => {
+  const manifest = await readFile(new URL("../data/thumbs.js", import.meta.url), "utf8");
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const version = manifest.match(/export const MEDIA_MANIFEST_VERSION = "([a-f0-9]{40})";/i)?.[1];
+  assert.ok(version);
+  assert.ok(html.includes(`<meta name="media-manifest-version" content="${version}"`));
+  assert.ok(html.includes(`href="data/thumbs.js?v=${version}"`));
 });

@@ -22,6 +22,8 @@ jobs:
           node-version: 22
       - name: Test media runtime contracts
         run: node --test test/*.test.mjs
+      - name: Validate security policy
+        run: node scripts/validate-security.mjs
       - name: Validate repository media
         # Generated preview/poster completeness is enforced by the video generator
         # after it creates outputs; PR runtime tests may not contain those assets yet.

@@ -1,9 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { appendCacheVersion } from "../assets/js/media-source.mjs";
+import { appendCacheVersion, isExternalMediaUrl } from "../assets/js/media-source.mjs";
 
 const VERSION = "0123456789abcdef0123456789abcdef01234567";
+
+test("distinguishes external media URLs from repository-relative paths", () => {
+  for (const value of [
+    "https://cdn.example.test/image.webp",
+    "http://localhost:4173/image.webp",
+    "data:image/png;base64,AAAA",
+    "blob:https://example.test/id",
+    "//cdn.example.test/image.webp"
+  ]) {
+    assert.equal(isExternalMediaUrl(value), true);
+  }
+  for (const value of ["./images/image.webp", "../images/image.webp", "/images/image.webp"]) {
+    assert.equal(isExternalMediaUrl(value), false);
+  }
+});
 
 test("adds the manifest revision to generated relative asset URLs", () => {
   assert.equal(

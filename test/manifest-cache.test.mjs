@@ -36,8 +36,9 @@ test("thumbnail workflow derives and publishes the manifest revision", async () 
   const workflow = await readFile(new URL("../.github/workflows/make-thumbs.yml", import.meta.url), "utf8");
   assert.match(workflow, /MEDIA_MANIFEST_VERSION:\s*\$\{\{\s*github\.sha\s*\}\}/);
   assert.match(workflow, /export const MEDIA_MANIFEST_VERSION =/);
-  assert.match(workflow, /git add thumbs data\\/thumbs\\.js index\\.html/);
-  assert.match(workflow, /artifact-manifest\\.mjs (?:create|verify).*index\\.html/);
+  assert.ok(workflow.includes("git add thumbs data/thumbs.js index.html"));
+  assert.ok(workflow.includes("artifact-manifest.mjs create .ci-thumb-artifact-manifest.json thumbs data/thumbs.js index.html build-environment.json"));
+  assert.ok(workflow.includes("artifact-manifest.mjs verify .ci-thumb-artifact-manifest.json thumbs data/thumbs.js index.html build-environment.json"));
 });
 
 test("HTML bootstrap and module preload use the generated manifest revision", async () => {

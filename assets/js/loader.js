@@ -289,7 +289,7 @@ export async function fetchProjectDetail(proj) {
   }
 
   const modulePath =
-    "../../" + proj.data.replace(/^\\.?\\//, "");
+    "../../" + proj.data.replace(/^\.?\//, "");
 
   try {
     const detail = await loadProjectModule(modulePath);

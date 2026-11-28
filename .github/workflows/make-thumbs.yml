@@ -171,6 +171,7 @@ jobs:
             data/thumbs.js
             build-environment.json
             .ci-thumb-artifact-manifest.json
+          include-hidden-files: true
           retention-days: 1
 
   publish-thumbnails:

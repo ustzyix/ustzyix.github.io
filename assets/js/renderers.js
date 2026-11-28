@@ -16,7 +16,7 @@ import {
 import { select } from "./lightbox.js";
 import { discoverFiles } from "./manifest.js";
 import { registerViewLifecycle } from "./view-lifecycle.js";
-import { MEDIA_MANIFEST_VERSION } from "../../data/thumbs.js";
+import { MEDIA_MANIFEST_VERSION } from "./media-manifest.mjs";
 import { appendCacheVersion } from "./media-source.mjs";
 
 /* ---------- Desktop-Only Mouse Parallax ---------- */

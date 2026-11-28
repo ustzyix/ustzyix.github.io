@@ -276,3 +276,25 @@ jobs:
             echo "::error::Could not push generated thumbnails after 3 attempts."
             exit 1
           fi
+  upload-r2-sources:
+    if: github.ref == 'refs/heads/main'
+    needs: attest-thumbnails
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Upload and verify original media in Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$R2_ACCOUNT_ID" ]]; then aws --version; fi
+          node scripts/r2-storage.mjs upload-sources

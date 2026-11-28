@@ -1,6 +1,12 @@
 /* Pure media URL and video pipeline contract; safe to exercise in Node tests. */
 export const VIDEO_FORMATS = Object.freeze([".mp4", ".webm", ".mov", ".m4v"]);
 
+/* Distinguish absolute/external sources from repository-relative paths. */
+export function isExternalMediaUrl(value) {
+  return typeof value === "string" &&
+    /^(?:https?:|data:|blob:|\\/\\/)/i.test(value);
+}
+
 /* Add a stable manifest revision to generated/local asset URLs. */
 export function appendCacheVersion(value, version) {
   if (typeof value !== "string" || !value || !/^[a-f0-9]{40}$/i.test(String(version || ""))) {

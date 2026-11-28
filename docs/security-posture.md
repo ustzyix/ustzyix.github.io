@@ -56,8 +56,8 @@ The media workflows apply the following controls before generated files can be c
 - Third-party GitHub Actions are pinned to full commit SHAs and checked by `scripts/validate-workflow-pins.mjs`.
 - The thumbnail job installs only the CPython 3.12 / Linux x86-64 Pillow 13.0.0 wheel recorded in `requirements-media.txt`. pip uses `--require-hashes`, `--only-binary=:all:`, and `--no-deps`; this rejects an unexpected wheel digest, source-build fallback, or implicit dependency installation.
 - Media jobs use the `ubuntu-24.04` runner image family. Their Python/pip/Node inventory (thumbnail job) and FFmpeg/ffprobe/runtime versions (video job) are recorded alongside each generated artifact.
-- Each build job creates a SHA-256 manifest covering every file handed to the publishing job, then signs that manifest with a GitHub artifact attestation. The publishing job verifies the attestation against this repository and the expected workflow identity, then independently recomputes every file hash before running the media validator or committing anything.
-- Processing jobs retain read-only repository access. Attestation permissions are limited to the build job; repository write access remains isolated to the publishing job.
+- Each processing job creates a SHA-256 manifest covering every file handed to the publishing job. A separate, minimal attestation job downloads only that artifact and signs its manifest with a GitHub artifact attestation; the media-processing job never receives OIDC token or attestation-write permissions. The publishing job verifies the attestation against this repository, the exact workflow identity, and the source ref, then independently recomputes every file hash before running the media validator or committing anything.
+- Processing jobs retain read-only repository access. Attestation permissions are limited to the dedicated attestation job; repository write access remains isolated to the publishing job.
 
 ### Remaining toolchain considerations
 

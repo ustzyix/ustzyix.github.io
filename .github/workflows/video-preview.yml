@@ -18,8 +18,7 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: media-generated-assets
@@ -28,13 +27,15 @@ concurrency:
 jobs:
   generate-previews:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Install FFmpeg
         shell: bash
@@ -261,13 +262,46 @@ jobs:
           # Fail the workflow if any source video is still missing a generated asset.
           node scripts/validate-media.mjs --strict-generated
 
+      - name: Upload generated previews and posters
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-video-assets
+          path: |
+            videos/preview/
+            videos/posters/
+            videos/.preview-manifest.json
+          include-hidden-files: true
+          retention-days: 1
+
+  publish-previews:
+    needs: generate-previews
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download generated previews and posters
+        uses: actions/download-artifact@v4
+        with:
+          name: generated-video-assets
+          path: .
+
       - name: Commit previews
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
 
           git add -A -- videos
 
@@ -287,7 +321,7 @@ jobs:
               exit 1
             fi
 
-            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+            if git push origin "HEAD:$GITHUB_REF_NAME"; then
               echo "Video previews and posters committed successfully."
               exit 0
             fi

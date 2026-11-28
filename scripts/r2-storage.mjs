@@ -2,9 +2,11 @@
 /* Optional, non-destructive Cloudflare R2 media uploader.
    Uses the AWS CLI's S3-compatible multipart support; never deletes remote objects. */
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 export const R2_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
@@ -162,8 +164,10 @@ export async function uploadR2Files(files, config, root = process.cwd(), runner 
   for (const file of files) {
     const relativePath = path.relative(root, file).split(path.sep).join("/");
     const key = getR2ObjectKey(relativePath);
-    const bytes = await readFile(file);
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const digest = createHash("sha256");
+    for await (const chunk of createReadStream(file)) digest.update(chunk);
+    const sha256 = digest.digest("hex");
+    const fileSize = (await stat(file)).size;
     const contentType = getR2ContentType(file);
 
     runner([
@@ -183,11 +187,11 @@ export async function uploadR2Files(files, config, root = process.cwd(), runner 
       "--output", "json"
     ], awsEnv);
     const metadata = JSON.parse(head);
-    if (metadata.ContentLength !== bytes.length || metadata.Metadata?.sha256 !== sha256) {
+    if (metadata.ContentLength !== fileSize || metadata.Metadata?.sha256 !== sha256) {
       throw new Error(`R2 verification failed for ${key}: size or SHA-256 metadata mismatch.`);
     }
     uploaded += 1;
-    console.log(`Verified R2 object: ${key} (${bytes.length} bytes, ${contentType})`);
+    console.log(`Verified R2 object: ${key} (${fileSize} bytes, ${contentType})`);
   }
   return uploaded;
 }
@@ -211,7 +215,7 @@ async function main() {
   console.log(`R2 upload complete: ${uploaded} object(s) uploaded and verified.`);
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${path.resolve(process.argv[1])}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((error) => {
     console.error("R2 media upload failed:", error.message);
     process.exitCode = 1;

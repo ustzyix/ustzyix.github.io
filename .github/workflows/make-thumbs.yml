@@ -77,8 +77,25 @@ jobs:
           THUMB_DIR.mkdir(parents=True, exist_ok=True)
           OUT_JS.parent.mkdir(parents=True, exist_ok=True)
 
+          previous_js = OUT_JS.read_text(encoding="utf-8") if OUT_JS.exists() else ""
+
+          def previous_export(name):
+              match = re.search(rf"export const {name} = (\\{{.*?\\}});", previous_js, re.S)
+              return json.loads(match.group(1)) if match else {}
+
+          previous_thumbs_map = previous_export("THUMBS_MAP")
+          previous_media_manifest = previous_export("MEDIA_MANIFEST")
           thumbs_map = {}
           expected_files = set()
+
+          # Keep repository thumbnails referenced by remote-only originals.
+          for source_name, target in previous_thumbs_map.items():
+              if not isinstance(source_name, str) or not isinstance(target, str):
+                  continue
+              target_path = Path(target)
+              if len(target_path.parts) == 2 and target_path.parts[0] == "thumbs" and target_path.is_file():
+                  thumbs_map[source_name] = target
+                  expected_files.add(target_path.name)
 
           image_sources = [
               src
@@ -126,7 +143,7 @@ jobs:
 
               thumbs_map[src.name] = f"thumbs/{out_name}"
 
-          # Remove stale thumbnails whose source images no longer exist.
+          # Remove only thumbnails no longer referenced by the retained manifest.
           for old in THUMB_DIR.iterdir():
               if old.is_file() and old.name != ".gitkeep" and old.name not in expected_files:
                   old.unlink()
@@ -142,10 +159,20 @@ jobs:
                   and path.suffix.lower() in allowed_exts
               ]
 
+          def merge_media_names(folder, allowed_exts):
+              previous = previous_media_manifest.get(folder, [])
+              retained = {
+                  name for name in previous
+                  if isinstance(name, str)
+                  and Path(name).name == name
+                  and Path(name).suffix.lower() in allowed_exts
+              } if isinstance(previous, list) else set()
+              return sorted(retained | set(scan_media(Path(folder), allowed_exts)), key=str.lower)
+
           media_manifest = {
-              "images": scan_media(IMG_DIR, MANIFEST_IMAGE_EXTS),
-              "videos": scan_media(Path("videos"), VIDEO_EXTS),
-              "audio": scan_media(Path("audio"), AUDIO_EXTS),
+              "images": merge_media_names("images", MANIFEST_IMAGE_EXTS),
+              "videos": merge_media_names("videos", VIDEO_EXTS),
+              "audio": merge_media_names("audio", AUDIO_EXTS),
           }
 
           manifest_version = os.environ.get("MEDIA_MANIFEST_VERSION", "")

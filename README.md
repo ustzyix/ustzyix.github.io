@@ -177,7 +177,7 @@ Then open http://localhost:8080/.
 
 ## Validation
 
-The project uses Node.js built-in test tooling; no third-party test framework is required. Use Node.js 22 or later.
+Unit tests use Node.js built-in `node:test`; browser E2E tests use Playwright Test as a CI/test-only dependency. Neither tool is part of the production runtime. Use Node.js 22 or later.
 
 Run the current checks from the repository root:
 

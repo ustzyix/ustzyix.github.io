@@ -62,7 +62,9 @@ jobs:
           mkdir -p "$PREVIEW_DIR" "$POSTER_DIR"
 
           mapfile -d '' -t source_files < <(
-            find "$VIDEO_DIR" -maxdepth 1 -type f -iregex '.*\\.\\(mp4\\|webm\\|mov\\|m4v\\)' -print0
+            find "$VIDEO_DIR" -maxdepth 1 -type f \\(
+              -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v'
+            \\) -print0
           )
 
           # Hash source contents rather than relying on checkout timestamps.

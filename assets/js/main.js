@@ -2,7 +2,7 @@
 import { GALLERY } from "../../data/projects.js";
 import {
   $, state, body, topBar, stage, canvas, pm,
-  reduceMotion, scheduleIdle
+  reduceMotion, scheduleIdle, safeDecode
 } from "./state.js";
 import { syncCardVideos } from "./media.js";
 import { layout, scheduleLayout, par } from "./renderers.js";
@@ -195,11 +195,11 @@ pm.onclick = (e) => {
   if (e.target === pm) closePm();
 };
 
-const initHash = decodeURIComponent(location.hash.replace(/^#/, ""));
+const initHash = safeDecode(location.hash.replace(/^#/, ""));
 const startProj = PROJECTS.find((p) => p.id === initHash) || PROJECTS[0];
 loadProject(startProj, false);
 addEventListener("hashchange", () => {
-  const h = decodeURIComponent(location.hash.replace(/^#/, ""));
+  const h = safeDecode(location.hash.replace(/^#/, ""));
   const found = PROJECTS.find((p) => p.id === h);
   if (found && found.id !== state.activeProj?.id) loadProject(found, false);
 });

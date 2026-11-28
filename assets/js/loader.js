@@ -13,9 +13,16 @@ import {
   vidObs,
   visibleVideos
 } from "./media.js";
+import { discoverFiles } from "./manifest.js";
+import {
+  registerViewLifecycle,
+  suspendView,
+  resumeView,
+  destroyView
+} from "./view-lifecycle.js";
 
 import {
-  stopAudio, updateCount, layout, scheduleLayout,
+  updateCount, layout, scheduleLayout,
   mountInteractive, mountPlaylist, addCard
 } from "./renderers.js";
 
@@ -348,66 +355,28 @@ export function prefetchProjects() {
   });
 }
 
-/* ---------- Static Media Manifest Discovery ---------- */
-
-export function discoverFiles(
-  folder,
-  regex,
-  pid,
-  onFiles
-) {
-  const names = MEDIA_MANIFEST?.[folder];
-
-  if (!Array.isArray(names)) return;
-
-  const files = names
-    .filter(
-      (name) =>
-        typeof name === "string" &&
-        regex.test(name)
-    )
-    .sort();
-
-  if (state.activeProj?.id === pid) {
-    onFiles(files);
-  }
-}
-
 /* ---------- Keep-Alive View Cache & Project Switcher ---------- */
 
 export function suspendCurrentView() {
-  stopAudio();
-  visibleVideos.clear();
+  const viewEl = state.activeViewEl;
+  if (!viewEl) return;
 
-  if (
-    state.activeProj?.id &&
-    viewCache.has(state.activeProj.id)
-  ) {
-    viewCache.get(state.activeProj.id).scrollTop =
-      stage.scrollTop || 0;
+  const projectId = state.activeProj?.id;
+  const isCachedGallery =
+    (state.activeProj?.type || "gallery") === "gallery" &&
+    !!projectId &&
+    viewCache.has(projectId);
+
+  if (isCachedGallery) {
+    viewCache.get(projectId).scrollTop = stage.scrollTop || 0;
+    suspendView(viewEl);
+    viewEl.hidden = true;
+    return;
   }
 
-  state.cards.forEach((c) => {
-    const v = c.querySelector("video");
-
-    if (v) {
-      vidObs.unobserve(v);
-      v.pause();
-
-      if (v.getAttribute("src")) {
-        v.removeAttribute("src");
-        v.load();
-      }
-
-      // A failed preview should be eligible for a fresh attempt
-      // when this cached view is activated again.
-      delete v.dataset.failed;
-      c.removeAttribute("data-video-error");
-    }
-  });
-
-  if (state.activeViewEl) {
-    state.activeViewEl.hidden = true;
+  destroyView(viewEl);
+  if (state.activeViewEl === viewEl) {
+    state.activeViewEl = null;
   }
 }
 
@@ -422,18 +391,7 @@ export function evictOldestView() {
   const old = viewCache.get(oldestKey);
 
   if (old) {
-    old.cards.forEach((c) => {
-      const v = c.querySelector("video");
-
-      if (v) {
-        vidObs.unobserve(v);
-        v.pause();
-        v.removeAttribute("src");
-        v.load();
-      }
-    });
-
-    old.el.remove();
+    destroyView(old.el);
   }
 
   viewCache.delete(oldestKey);
@@ -509,13 +467,7 @@ export async function loadProject(baseProj, pushHash) {
 
     stage.scrollTop = cached.scrollTop || 0;
 
-    state.cards.forEach((c) => {
-      const v = c.querySelector("video");
-
-      if (v) {
-        vidObs.observe(v);
-      }
-    });
+    resumeView(cached.el);
 
     return;
   }
@@ -597,8 +549,43 @@ export async function loadProject(baseProj, pushHash) {
       )
     );
 
+  const viewCards = state.cards;
+  const cardDisposers = [];
+  registerViewLifecycle(viewEl, {
+    suspend() {
+      viewCards.forEach((card) => {
+        const video = card.querySelector("video");
+        if (!video) return;
+
+        vidObs.unobserve(video);
+        visibleVideos.delete(video);
+        video.pause();
+
+        if (video.hasAttribute("src")) {
+          video.removeAttribute("src");
+          video.load();
+        }
+
+        delete video.dataset.failed;
+        card.removeAttribute("data-video-error");
+      });
+    },
+    resume() {
+      viewCards.forEach((card) => {
+        const video = card.querySelector("video");
+        if (video) vidObs.observe(video);
+      });
+    },
+    destroy() {
+      cardDisposers.forEach((dispose) => dispose?.());
+      cardDisposers.length = 0;
+      viewCards.length = 0;
+    }
+  });
+
   state.entries.forEach((e, i) => {
-    addCard(e, i, tok, viewEl);
+    const dispose = addCard(e, i, tok, viewEl);
+    if (dispose) cardDisposers.push(dispose);
   });
 
   updateCount();
@@ -657,12 +644,13 @@ export async function loadProject(baseProj, pushHash) {
 
             state.entries.push(e);
 
-            addCard(
+            const dispose = addCard(
               e,
               state.entries.length - 1,
               tok,
               viewEl
             );
+            if (dispose) cardDisposers.push(dispose);
           });
 
           updateCount();

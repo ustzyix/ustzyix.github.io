@@ -311,6 +311,7 @@ jobs:
           subject-path: .ci-video-artifact-manifest.json
 
   publish-previews:
+    if: github.ref == 'refs/heads/main'
     needs: attest-previews
     runs-on: ubuntu-24.04
     permissions:

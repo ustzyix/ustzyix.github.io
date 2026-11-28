@@ -22,6 +22,9 @@ test("serves the archive and loads its first image without runtime errors", asyn
     { timeout: 20_000 }
   ).toBe(true);
 
+  const imageUrl = await firstImage.getAttribute("src");
+  expect(new URL(imageUrl, baseURL).searchParams.get("v")).toMatch(/^[a-f0-9]{40}$/i);
+
   await expect(page.locator("#count")).toContainText(/\d+ items/);
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveCount(1);
   expect(failures).toEqual([]);

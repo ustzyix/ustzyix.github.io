@@ -43,7 +43,7 @@ export function validateCspPolicy(policy, mediaOrigin = "") {
 
   const directives = new Map();
   for (const rawDirective of policy.split(";")) {
-    const tokens = rawDirective.trim().split(/\\s+/).filter(Boolean);
+    const tokens = rawDirective.trim().split(/\s+/).filter(Boolean);
     if (!tokens.length) continue;
     const name = tokens.shift().toLowerCase();
 

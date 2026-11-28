@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-/* Optional, non-destructive Cloudflare R2 media uploader.
-   Uses the AWS CLI's S3-compatible multipart support; never deletes remote objects. */
+/* Optional, non-destructive Cloudflare R2 media transfer utility.
+   Uses AWS CLI S3 multipart support; never deletes remote objects. */
 import { createHash } from "node:crypto";
-import { readdir, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
+import {
+  access, mkdir, readFile, readdir, rename, rm, stat
+} from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -11,21 +13,11 @@ import { pathToFileURL } from "node:url";
 export const R2_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 const MEDIA_TYPES = Object.freeze({
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".avif": "image/avif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mov": "video/quicktime",
-  ".m4v": "video/x-m4v",
-  ".mp3": "audio/mpeg",
-  ".m4a": "audio/mp4",
-  ".wav": "audio/wav",
-  ".ogg": "audio/ogg",
-  ".flac": "audio/flac"
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+  ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+  ".m4v": "video/x-m4v", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+  ".wav": "audio/wav", ".ogg": "audio/ogg", ".flac": "audio/flac"
 });
 
 const EXTENSIONS = Object.freeze({
@@ -42,7 +34,7 @@ export function getR2ObjectKey(relativePath) {
   if (typeof relativePath !== "string" || !relativePath.trim()) {
     throw new TypeError("R2 object path must be a non-empty relative path.");
   }
-  const normalized = relativePath.replaceAll("\\\\", "/");
+  const normalized = relativePath.split("\\").join("/");
   if (
     normalized.startsWith("/") ||
     normalized.split("/").some((part) => !part || part === "." || part === "..") ||
@@ -53,11 +45,11 @@ export function getR2ObjectKey(relativePath) {
   return normalized;
 }
 
-export function readR2Config(env = process.env) {
+export function readR2Config(env = process.env, credentialPrefix = "R2") {
   const accountId = String(env.R2_ACCOUNT_ID || "").trim();
   const bucket = String(env.R2_BUCKET || "").trim();
-  const accessKeyId = String(env.R2_ACCESS_KEY_ID || "").trim();
-  const secretAccessKey = String(env.R2_SECRET_ACCESS_KEY || "").trim();
+  const accessKeyId = String(env[`${credentialPrefix}_ACCESS_KEY_ID`] || "").trim();
+  const secretAccessKey = String(env[`${credentialPrefix}_SECRET_ACCESS_KEY`] || "").trim();
 
   if (![accountId, bucket, accessKeyId, secretAccessKey].some(Boolean)) {
     return { configured: false };
@@ -69,7 +61,7 @@ export function readR2Config(env = process.env) {
     throw new TypeError("R2_BUCKET must be a valid lowercase R2 bucket name.");
   }
   if (!accessKeyId || !secretAccessKey) {
-    throw new TypeError("Both R2 access key and secret key are required.");
+    throw new TypeError(`Both ${credentialPrefix} access key and secret key are required.`);
   }
 
   return {
@@ -79,6 +71,12 @@ export function readR2Config(env = process.env) {
     accessKeyId,
     secretAccessKey
   };
+}
+
+async function hashFile(file) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest("hex");
 }
 
 async function walkFiles(directory, allowedExtensions, output = []) {
@@ -106,35 +104,77 @@ export async function collectR2UploadFiles(mode, root = process.cwd()) {
   const files = [];
   if (mode === "upload-sources" || mode === "upload-all") {
     for (const folder of ["images", "audio"]) {
-      const found = await walkFiles(path.join(root, folder), EXTENSIONS[folder]);
-      files.push(...found);
+      files.push(...await walkFiles(path.join(root, folder), EXTENSIONS[folder]));
     }
 
-    // Original videos are stored at videos/<file>; generated previews are a separate upload.
-    const videoDir = path.join(root, "videos");
+    // Original videos are stored at videos/<file>; generated previews are uploaded separately.
     let entries = [];
     try {
-      entries = await readdir(videoDir, { withFileTypes: true });
+      entries = await readdir(path.join(root, "videos"), { withFileTypes: true });
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
     for (const entry of entries) {
       if (entry.isFile() && EXTENSIONS.videos.has(path.extname(entry.name).toLowerCase())) {
-        files.push(path.join(videoDir, entry.name));
+        files.push(path.join(root, "videos", entry.name));
       }
     }
   }
   if (mode === "upload-previews" || mode === "upload-all") {
-    await walkFiles(
+    files.push(...await walkFiles(
       path.join(root, "videos", "preview"),
-      new Set([".mp4"]),
-      files
-    );
-  } else if (mode !== "upload-sources" && mode !== "upload-all") {
+      new Set([".mp4"])
+    ));
+  }
+  if (!["upload-sources", "upload-previews", "upload-all"].includes(mode)) {
     throw new TypeError("Mode must be upload-sources, upload-previews, or upload-all.");
   }
-
   return [...new Set(files)].sort((a, b) => a.localeCompare(b));
+}
+
+async function readMediaManifest(root) {
+  const source = await readFile(path.join(root, "data", "thumbs.js"), "utf8");
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  const module = await import(dataUrl);
+  if (!module.MEDIA_MANIFEST || typeof module.MEDIA_MANIFEST !== "object") {
+    throw new Error("data/thumbs.js does not contain a valid MEDIA_MANIFEST.");
+  }
+  return module.MEDIA_MANIFEST;
+}
+
+export async function collectR2DownloadFiles(mode, root = process.cwd()) {
+  const folders = {
+    "download-images": ["images"],
+    "download-videos": ["videos"],
+    "download-audio": ["audio"],
+    "download-sources": ["images", "videos", "audio"]
+  };
+  const selected = folders[mode];
+  if (!selected) {
+    throw new TypeError("Mode must be download-images, download-videos, download-audio, or download-sources.");
+  }
+
+  const manifest = await readMediaManifest(root);
+  const files = [];
+  for (const folder of selected) {
+    const names = manifest[folder];
+    if (!Array.isArray(names)) {
+      throw new Error(`MEDIA_MANIFEST.${folder} must be an array before downloading from R2.`);
+    }
+    for (const name of names) {
+      if (typeof name !== "string" || path.basename(name) !== name || !EXTENSIONS[folder].has(path.extname(name).toLowerCase())) {
+        throw new Error(`Invalid ${folder} filename in MEDIA_MANIFEST: ${String(name)}`);
+      }
+      const target = path.join(root, folder, name);
+      try {
+        await access(target);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        files.push({ key: getR2ObjectKey(`${folder}/${name}`), target });
+      }
+    }
+  }
+  return files;
 }
 
 function runAws(args, env) {
@@ -150,8 +190,8 @@ function runAws(args, env) {
   return result.stdout.trim();
 }
 
-export async function uploadR2Files(files, config, root = process.cwd(), runner = runAws) {
-  const awsEnv = {
+function awsEnvironment(config) {
+  return {
     ...process.env,
     AWS_ACCESS_KEY_ID: config.accessKeyId,
     AWS_SECRET_ACCESS_KEY: config.secretAccessKey,
@@ -160,14 +200,15 @@ export async function uploadR2Files(files, config, root = process.cwd(), runner 
     AWS_RETRY_MODE: "standard",
     AWS_MAX_ATTEMPTS: "5"
   };
+}
 
+export async function uploadR2Files(files, config, root = process.cwd(), runner = runAws) {
+  const env = awsEnvironment(config);
   let uploaded = 0;
   for (const file of files) {
     const relativePath = path.relative(root, file).split(path.sep).join("/");
     const key = getR2ObjectKey(relativePath);
-    const digest = createHash("sha256");
-    for await (const chunk of createReadStream(file)) digest.update(chunk);
-    const sha256 = digest.digest("hex");
+    const sha256 = await hashFile(file);
     const fileSize = (await stat(file)).size;
     const contentType = getR2ContentType(file);
 
@@ -178,15 +219,13 @@ export async function uploadR2Files(files, config, root = process.cwd(), runner 
       "--content-type", contentType,
       "--metadata", `sha256=${sha256}`,
       "--only-show-errors"
-    ], awsEnv);
+    ], env);
 
     const head = runner([
       "s3api", "head-object",
-      "--bucket", config.bucket,
-      "--key", key,
-      "--endpoint-url", config.endpoint,
-      "--output", "json"
-    ], awsEnv);
+      "--bucket", config.bucket, "--key", key,
+      "--endpoint-url", config.endpoint, "--output", "json"
+    ], env);
     const metadata = JSON.parse(head);
     if (metadata.ContentLength !== fileSize || metadata.Metadata?.sha256 !== sha256) {
       throw new Error(`R2 verification failed for ${key}: size or SHA-256 metadata mismatch.`);
@@ -197,28 +236,80 @@ export async function uploadR2Files(files, config, root = process.cwd(), runner 
   return uploaded;
 }
 
+export async function downloadR2Files(files, config, root = process.cwd(), runner = runAws) {
+  const env = awsEnvironment(config);
+  let downloaded = 0;
+  for (const { key, target } of files) {
+    const head = runner([
+      "s3api", "head-object",
+      "--bucket", config.bucket, "--key", key,
+      "--endpoint-url", config.endpoint, "--output", "json"
+    ], env);
+    const remote = JSON.parse(head);
+    if (!Number.isSafeInteger(remote.ContentLength) || !/^[a-f0-9]{64}$/i.test(remote.Metadata?.sha256 || "")) {
+      throw new Error(`R2 object ${key} is missing verified size or SHA-256 metadata.`);
+    }
+
+    await mkdir(path.dirname(target), { recursive: true });
+    const temporary = `${target}.r2-download-${process.pid}.tmp`;
+    try {
+      runner([
+        "s3", "cp", `s3://${config.bucket}/${key}`, temporary,
+        "--endpoint-url", config.endpoint, "--only-show-errors"
+      ], env);
+      const localSize = (await stat(temporary)).size;
+      const localHash = await hashFile(temporary);
+      if (localSize !== remote.ContentLength || localHash !== remote.Metadata.sha256) {
+        throw new Error(`R2 download verification failed for ${key}: size or SHA-256 mismatch.`);
+      }
+      await rename(temporary, target);
+      downloaded += 1;
+      console.log(`Verified R2 download: ${key} (${localSize} bytes)`);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+  return downloaded;
+}
+
 async function main() {
   const mode = process.argv[2];
+  const root = process.cwd();
+
+  if (mode?.startsWith("download-")) {
+    const files = await collectR2DownloadFiles(mode, root);
+    if (!files.length) {
+      console.log(`R2 download skipped: all manifest sources are already present for ${mode}.`);
+      return;
+    }
+    const config = readR2Config(process.env, "R2_READ");
+    if (!config.configured) {
+      throw new Error(`Missing R2 read-only credentials; ${files.length} manifest source file(s) are absent locally.`);
+    }
+    console.log(`Downloading ${files.length} missing source file(s) from R2.`);
+    const downloaded = await downloadR2Files(files, config, root);
+    console.log(`R2 download complete: ${downloaded} object(s) verified.`);
+    return;
+  }
+
   const config = readR2Config();
   if (!config.configured) {
     console.log("R2 upload skipped: configure R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY.");
     return;
   }
-
-  const files = await collectR2UploadFiles(mode);
+  const files = await collectR2UploadFiles(mode, root);
   if (!files.length) {
     console.log(`R2 upload skipped: no eligible files found for ${mode}.`);
     return;
   }
-
   console.log(`Uploading ${files.length} media file(s) to R2 bucket ${config.bucket}; no remote objects will be deleted.`);
-  const uploaded = await uploadR2Files(files, config);
+  const uploaded = await uploadR2Files(files, config, root);
   console.log(`R2 upload complete: ${uploaded} object(s) uploaded and verified.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((error) => {
-    console.error("R2 media upload failed:", error.message);
+    console.error("R2 media transfer failed:", error.message);
     process.exitCode = 1;
   });
 }

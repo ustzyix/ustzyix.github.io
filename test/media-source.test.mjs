@@ -49,6 +49,10 @@ test("GitHub Actions source discovery matches the runtime video format set", asy
   assert.deepEqual([...workflowFormats].sort(), [...VIDEO_FORMATS].sort(), "workflow and runtime video formats must match");
 
   assert.ok(workflow.includes("source_list.write_bytes"), "Python should write the shared source list");
+  assert.ok(workflow.includes(String.raw`b"\0"`), "source lists must use actual NUL delimiters");
+  assert.ok(workflow.includes("SOURCE_LIST MANIFEST_TEMP"), "SOURCE_LIST must be exported to Python");
   assert.ok(workflow.includes('mapfile -d \'\' -t source_files < "$SOURCE_LIST"'), "Bash should read the shared source list");
+  assert.ok(workflow.includes("No source videos discovered; refusing to clean generated assets."), "empty source list must abort before cleanup");
+  assert.ok(!workflow.includes('find "$VIDEO_DIR"'), "source discovery must not use the broken find path");
   assert.ok(workflow.includes(".preview.mp4"), "preview output should be normalized to MP4");
 });

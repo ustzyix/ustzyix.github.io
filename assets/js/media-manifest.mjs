@@ -10,7 +10,17 @@ if (MEDIA_MANIFEST_VERSION) {
   manifestUrl.searchParams.set("v", MEDIA_MANIFEST_VERSION);
 }
 
-export const mediaManifestReady = import(manifestUrl.href).catch(() => ({
-  THUMBS_MAP: {},
-  MEDIA_MANIFEST: {}
-}));
+export const mediaManifestReady = import(manifestUrl.href)
+  .then((manifest) => {
+    if (manifest.MEDIA_MANIFEST_VERSION !== MEDIA_MANIFEST_VERSION) {
+      throw new Error("Loaded media manifest revision does not match the HTML bootstrap version.");
+    }
+    return manifest;
+  })
+  .catch((error) => {
+    console.error("Could not load the versioned media manifest.", error);
+    return {
+      THUMBS_MAP: {},
+      MEDIA_MANIFEST: {}
+    };
+  });

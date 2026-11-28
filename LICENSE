@@ -1,25 +1,31 @@
 Copyright (c) 2026 ustzyix
 
-This repository contains two kinds of material, which are licensed
-differently. Please read both sections.
-
+This repository contains software and creative media. They are licensed
+separately. The MIT License in Section 1 applies only to the Software
+defined below. The Media in Section 2 is not covered by that license.
 
 ================================================================
-1. SOURCE CODE - MIT License
+1. SOFTWARE — MIT LICENSE
 ================================================================
 
-The following files are licensed under the MIT License below
-(together, the "Software"):
+"Software" means the original application source code, configuration,
+automation, tests, and documentation in this repository, including
+but not limited to:
 
   - index.html
-  - everything in the data/ directory
-  - everything in the .github/ directory
-  - README.md and any other source code or documentation files
+  - assets/css/ and assets/js/
+  - data/ (project definitions, application data modules, and generated
+    media lookup/manifest source files)
+  - scripts/
+  - test/
+  - .github/
+  - README.md and files in docs/
 
-The Software does not include the Media described in Section 2.
+The Software excludes the Media described in Section 2, third-party
+materials, and files that are expressly subject to another license.
 
 Permission is hereby granted, free of charge, to any person obtaining a
-copy of this software and associated documentation files (the
+copy of the Software and associated documentation files (the
 "Software"), to deal in the Software without restriction, including
 without limitation the rights to use, copy, modify, merge, publish,
 distribute, sublicense, and/or sell copies of the Software, and to
@@ -37,30 +43,43 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-
 ================================================================
-2. MEDIA - ALL RIGHTS RESERVED
+2. MEDIA — ALL RIGHTS RESERVED
 ================================================================
 
-The following are NOT covered by the MIT License (together, the
-"Media"):
+"Media" means the photographs, images, videos, audio, and other
+creative works contained in this repository, including but not limited
+to:
 
-  - everything in the images/, thumbs/ and videos/ directories
-  - any other photographs, images, videos, audio, or other creative
-    works in this repository
-  - any resized, compressed, or otherwise derived versions of the
-    above, including generated thumbnails
+  - original media in images/ and videos/
+  - generated image thumbnails in thumbs/
+  - generated video previews in videos/preview/
+  - generated video posters in videos/posters/
+  - audio files, if added to this repository
+  - resized, compressed, converted, edited, or otherwise derivative
+    versions of the foregoing
 
 Copyright (c) 2026 ustzyix. All rights reserved.
 
-The Media may be viewed on the published website. Apart from that, no
-license or permission is granted to copy, download, redistribute,
-modify, publish, or use the Media in any way, including in other
-websites, projects, products, or AI/ML training datasets, without prior
-written permission from the copyright holder.
+The Media is not licensed under the MIT License. It may be viewed as
+made available on the published website, but no permission is granted
+to copy, download for reuse, reproduce, redistribute, modify, publish,
+display elsewhere, or otherwise use the Media without prior written
+permission from the copyright holder, except where applicable law
+provides otherwise or a separate license expressly applies.
 
-If you reuse the Software for your own site, you must remove all Media
-and replace it with your own.
+Permission to reuse the Software does not grant permission to reuse
+any Media. If you reuse the Software for your own project, remove the
+Media and replace it with content that you own or are separately
+licensed to use.
 
-To request permission, contact the copyright holder through the GitHub
-profile: https://github.com/ustzyix
+To request permission, contact the copyright holder through:
+https://github.com/ustzyix
+
+================================================================
+3. THIRD-PARTY MATERIALS
+================================================================
+
+Third-party software, fonts, libraries, and other materials, if any,
+remain subject to their respective copyright notices and license
+terms. Nothing in this file relicenses third-party materials.

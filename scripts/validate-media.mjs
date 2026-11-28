@@ -82,6 +82,16 @@ const { MEDIA_MANIFEST_VERSION, THUMBS_MAP, MEDIA_MANIFEST } = await import(data
 if (typeof MEDIA_MANIFEST_VERSION !== "string" || !/^[a-f0-9]{40}$/i.test(MEDIA_MANIFEST_VERSION)) {
   errors.push("MEDIA_MANIFEST_VERSION must be a full 40-character Git commit SHA.");
 }
+
+const html = await readFile(path.join(ROOT, "index.html"), "utf8");
+const versionMeta = html.match(/<meta\\s+name="media-manifest-version"\\s+content="([a-f0-9]{40})"\\s*\\/?s*>/i);
+const versionPreload = html.match(/<link\\s+rel="modulepreload"\\s+href="data\\/thumbs\\.js\\?v=([a-f0-9]{40})"\\s*\\/?s*>/i);
+if (!versionMeta || versionMeta[1] !== MEDIA_MANIFEST_VERSION) {
+  errors.push("index.html media-manifest-version must match data/thumbs.js.");
+}
+if (!versionPreload || versionPreload[1] !== MEDIA_MANIFEST_VERSION) {
+  errors.push("index.html must preload the exact versioned data/thumbs.js module.");
+}
 if (!THUMBS_MAP || typeof THUMBS_MAP !== "object" || Array.isArray(THUMBS_MAP)) {
   errors.push("THUMBS_MAP must be an object.");
 }

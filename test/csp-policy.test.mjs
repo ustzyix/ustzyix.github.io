@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateCspPolicy } from "../scripts/csp-policy.mjs";
+
+const validPolicy = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "style-src-attr 'unsafe-inline'",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "frame-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join("; ");
+
+test("accepts the reviewed site CSP source allowlist", () => {
+  assert.deepEqual(validateCspPolicy(validPolicy), []);
+});
+
+test("rejects wildcard and broad scheme sources", () => {
+  for (const source of ["*", "https:", "http:", "https://*.example.org"]) {
+    const policy = validPolicy.replace("script-src 'self'", "script-src 'self' " + source);
+    assert.ok(validateCspPolicy(policy).some((error) => error.includes("unapproved source")), source);
+  }
+});
+
+test("rejects unsafe script execution allowances", () => {
+  for (const source of ["'unsafe-inline'", "'unsafe-eval'"]) {
+    const policy = validPolicy.replace("script-src 'self'", "script-src 'self' " + source);
+    assert.ok(validateCspPolicy(policy).some((error) => error.includes("script-src")), source);
+  }
+});
+
+test("rejects duplicate directives and duplicate sources", () => {
+  assert.ok(validateCspPolicy(validPolicy + "; script-src 'self'").some((error) => error.includes("duplicate directive")));
+  assert.ok(validateCspPolicy(validPolicy.replace("script-src 'self'", "script-src 'self' 'self'")).some((error) => error.includes("duplicate source")));
+});
+
+test("rejects missing required directives and unreviewed directives", () => {
+  const missing = validPolicy.replace("object-src 'none'; ", "");
+  assert.ok(validateCspPolicy(missing).some((error) => error.includes("missing required directive")));
+  assert.ok(validateCspPolicy(validPolicy + "; trusted-types 'none'").some((error) => error.includes("unreviewed directive")));
+});
+
+test("rejects broad inline styles outside the style attribute exception", () => {
+  const policy = validPolicy.replace("style-src 'self' https://fonts.googleapis.com", "style-src 'self' 'unsafe-inline'");
+  assert.ok(validateCspPolicy(policy).some((error) => error.includes("unapproved source")));
+});
+
+test("rejects 'none' combined with other source expressions", () => {
+  const policy = validPolicy.replace("object-src 'none'", "object-src 'none' 'self'");
+  assert.ok(validateCspPolicy(policy).some((error) => error.includes("'none' must be the only source")));
+});

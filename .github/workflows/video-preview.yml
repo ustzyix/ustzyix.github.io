@@ -54,12 +54,12 @@ jobs:
         run: |
           set -euo pipefail
           {
-            printf 'runner=ubuntu-24.04\\n'
+            printf 'runner=ubuntu-24.04\n'
             printf 'python='; python3 --version
             printf 'node='; node --version
             printf 'ffmpeg='; ffmpeg -version | head -n 1
             printf 'ffprobe='; ffprobe -version | head -n 1
-            dpkg-query -W -f='ffmpeg-package=${Version}\\n' ffmpeg
+            dpkg-query -W -f='ffmpeg-package=${Version}\n' ffmpeg
           } > build-environment.txt
           cat build-environment.txt
 
@@ -322,7 +322,7 @@ jobs:
       - name: Verify artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh attestation verify .ci-video-artifact-manifest.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/video-preview.yml" --deny-self-hosted-runners
+        run: gh attestation verify .ci-video-artifact-manifest.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/video-preview.yml" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
 
       - name: Verify downloaded artifact hashes
         run: node scripts/artifact-manifest.mjs verify .ci-video-artifact-manifest.json videos/preview videos/posters videos/.preview-manifest.json build-environment.txt

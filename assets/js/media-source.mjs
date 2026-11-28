@@ -70,6 +70,13 @@ export function resolveMediaSource(value, folder = "", baseUrl = "") {
   return base ? new URL(encodePath(path), base).href : "./" + encodePath(path);
 }
 
+export function resolveExplicitMediaSource(value, folder = "", baseUrl = "") {
+  if (typeof value !== "string" || !value.trim()) return "";
+  const raw = value.trim();
+  if (isExternalMediaUrl(raw)) return raw;
+  return resolveMediaSource(raw, folder, baseUrl);
+}
+
 export function resolveVideoPreview(file, folder = "videos", baseUrl = "") {
   if (!isPipelineVideo(file)) return "";
   const stem = file.slice(0, file.lastIndexOf("."));

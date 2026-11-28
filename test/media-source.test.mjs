@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   VIDEO_FORMATS, isPipelineVideo, normalizeMediaBaseUrl,
-  resolveMediaSource, resolveVideoPreview
+  resolveExplicitMediaSource, resolveMediaSource, resolveVideoPreview
 } from "../assets/js/media-source.mjs";
 
 test("pipeline formats match the supported video container set", () => {
@@ -15,6 +15,26 @@ test("pipeline formats match the supported video container set", () => {
 test("local media paths preserve repository-relative convention", () => {
   assert.equal(resolveMediaSource("clip.jpg", "images"), "./images/clip.jpg");
   assert.equal(resolveMediaSource("preview/clip.preview.mp4", "videos"), "./videos/preview/clip.preview.mp4");
+});
+
+test("explicit relative media sources resolve through external storage", () => {
+  const base = "https://cdn.example.net/archive/";
+  assert.equal(
+    resolveExplicitMediaSource("clip.mp4", "videos", base),
+    "https://cdn.example.net/archive/videos/clip.mp4"
+  );
+  assert.equal(
+    resolveExplicitMediaSource("preview/clip.preview.mp4", "videos", base),
+    "https://cdn.example.net/archive/videos/preview/clip.preview.mp4"
+  );
+  assert.equal(
+    resolveExplicitMediaSource("./local/clip.mp4", "videos", base),
+    "./local/clip.mp4"
+  );
+  assert.equal(
+    resolveExplicitMediaSource("https://media.example.org/clip.mp4", "videos", base),
+    "https://media.example.org/clip.mp4"
+  );
 });
 
 test("external storage base resolves relative source and preview paths", () => {

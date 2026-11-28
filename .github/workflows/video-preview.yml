@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   generate-previews:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
 
@@ -46,6 +46,20 @@ jobs:
           sudo apt-get install -y ffmpeg
 
           ffmpeg -version
+
+      - name: Record video build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'runner=ubuntu-24.04\n'
+            printf 'python='; python3 --version
+            printf 'node='; node --version
+            printf 'ffmpeg='; ffmpeg -version | head -n 1
+            printf 'ffprobe='; ffprobe -version | head -n 1
+            dpkg-query -W -f='ffmpeg-package=${Version}\n' ffmpeg
+          } > build-environment.txt
+          cat build-environment.txt
 
       - name: Generate previews
         shell: bash
@@ -262,6 +276,9 @@ jobs:
           # Fail the workflow if any source video is still missing a generated asset.
           node scripts/validate-media.mjs --strict-generated
 
+      - name: Create video artifact integrity manifest
+        run: node scripts/artifact-manifest.mjs create .ci-video-artifact-manifest.json videos/preview videos/posters videos/.preview-manifest.json build-environment.txt
+
       - name: Upload generated previews and posters
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -270,14 +287,35 @@ jobs:
             videos/preview/
             videos/posters/
             videos/.preview-manifest.json
+            build-environment.txt
+            .ci-video-artifact-manifest.json
           include-hidden-files: true
           retention-days: 1
 
-  publish-previews:
+  attest-previews:
     needs: generate-previews
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download video artifact for attestation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: generated-video-assets
+          path: .
+      - name: Attest generated video artifact manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: .ci-video-artifact-manifest.json
+
+  publish-previews:
+    needs: attest-previews
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
+      attestations: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -290,7 +328,15 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: generated-video-assets
-          path: videos
+          path: .
+
+      - name: Verify artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify .ci-video-artifact-manifest.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/video-preview.yml" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+
+      - name: Verify downloaded artifact hashes
+        run: node scripts/artifact-manifest.mjs verify .ci-video-artifact-manifest.json videos/preview videos/posters videos/.preview-manifest.json build-environment.txt
 
       - name: Validate downloaded previews and posters
         run: node scripts/validate-media.mjs --strict-generated

@@ -14,7 +14,6 @@ for (const name of workflowFiles) {
   for (let index = 0; index < lines.length; index += 1) {
     const match = lines[index].match(/^\s*uses:\s*([^\s#]+)/);
     if (!match) continue;
-
     const action = match[1];
     if (action.startsWith("./")) continue;
 
@@ -28,8 +27,57 @@ for (const name of workflowFiles) {
 }
 
 const thumbnailWorkflow = await readFile(new URL("make-thumbs.yml", workflowDir), "utf8");
-if (!/pip install[^\n]*--only-binary=:all:[^\n]*Pillow==\d+\.\d+\.\d+/.test(thumbnailWorkflow)) {
-  errors.push("make-thumbs.yml must install Pillow with an exact version and --only-binary=:all:.");
+const requirements = await readFile(new URL("../requirements-media.txt", import.meta.url), "utf8");
+if (!/Pillow==13\.0\.0\s+\\\s*--hash=sha256:[a-f0-9]{64}/m.test(requirements)) {
+  errors.push("requirements-media.txt must pin Pillow 13.0.0 with a SHA-256 wheel hash.");
+}
+if (!/pip install[^\n]*--require-hashes[^\n]*--only-binary=:all:[^\n]*--no-deps[^\n]*-r requirements-media\.txt/.test(thumbnailWorkflow)) {
+  errors.push("make-thumbs.yml must install the hashed Pillow lock with --require-hashes, binary-only, and --no-deps.");
+}
+
+const jobBlock = (content, jobName) => {
+  const start = content.indexOf(`  ${jobName}:\n`);
+  if (start < 0) return "";
+  const rest = content.slice(start);
+  const next = rest.slice(1).search(/\n  [a-zA-Z0-9_-]+:\n/);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+};
+
+for (const [name, buildJob, attestJob, publishJob, workflowPath] of [
+  ["make-thumbs.yml", "build-thumbs", "attest-thumbnails", "publish-thumbnails", ".github/workflows/make-thumbs.yml"],
+  ["video-preview.yml", "generate-previews", "attest-previews", "publish-previews", ".github/workflows/video-preview.yml"]
+]) {
+  const content = await readFile(new URL(name, workflowDir), "utf8");
+  if (!content.includes("runs-on: ubuntu-24.04")) {
+    errors.push(`${name} must use the ubuntu-24.04 runner image family.`);
+  }
+  if (!/uses:\s*actions\/attest@[a-f0-9]{40}/.test(content)) {
+    errors.push(`${name} must use a SHA-pinned GitHub artifact attestation action.`);
+  }
+  if (!content.includes("gh attestation verify") || !content.includes("node scripts/artifact-manifest.mjs verify")) {
+    errors.push(`${name} must verify provenance and per-file SHA-256 integrity before publishing.`);
+  }
+  if (!content.includes("node scripts/artifact-manifest.mjs create")) {
+    errors.push(`${name} must create an artifact integrity manifest before upload.`);
+  }
+
+  const build = jobBlock(content, buildJob);
+  const attest = jobBlock(content, attestJob);
+  const publish = jobBlock(content, publishJob);
+  if (!build || /id-token:\s*write|attestations:\s*write|contents:\s*write/.test(build)) {
+    errors.push(`${name} processing job must not receive OIDC, attestation-write, or repository-write permissions.`);
+  }
+  if (!attest.includes(`needs: ${buildJob}`) || !attest.includes("id-token: write")
+      || !attest.includes("attestations: write") || !attest.includes("actions/attest@")) {
+    errors.push(`${name} must use a separate least-privilege attestation job after processing.`);
+  }
+  if (!publish.includes(`needs: ${attestJob}`) || !publish.includes("contents: write")
+      || !publish.includes("attestations: read")) {
+    errors.push(`${name} publishing job must depend on attestation and scope write/read permissions.`);
+  }
+  if (!content.includes(`--signer-workflow "$GITHUB_REPOSITORY/${workflowPath}"`)) {
+    errors.push(`${name} must verify attestations from its exact workflow identity.`);
+  }
 }
 
 if (errors.length) {
@@ -37,5 +85,5 @@ if (errors.length) {
   for (const error of errors) console.error("ERROR: " + error);
   process.exitCode = 1;
 } else {
-  console.log(`Workflow dependency validation: passed (${workflowFiles.length} workflow file(s), ${checkedActions} pinned action(s)).`);
+  console.log(`Workflow dependency validation: passed (${workflowFiles.length} workflow file(s), ${checkedActions} pinned action(s), Pillow hash lock, isolated attestations, and artifact integrity checks).`);
 }

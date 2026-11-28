@@ -48,3 +48,21 @@ node scripts/validate-media.mjs
 ```
 
 A passing repository validator confirms the authored CSP policy has not regressed. It does not prove that GitHub Pages response headers, TLS configuration, or deployed browser behavior meet every external scanner recommendation. Those require checks against the deployed HTTPS endpoint.
+
+## CI supply-chain integrity
+
+The media workflows apply the following controls before generated files can be committed:
+
+- Third-party GitHub Actions are pinned to full commit SHAs and checked by `scripts/validate-workflow-pins.mjs`.
+- The thumbnail job installs only the CPython 3.12 / Linux x86-64 Pillow 13.0.0 wheel recorded in `requirements-media.txt`. pip uses `--require-hashes`, `--only-binary=:all:`, and `--no-deps`; this rejects an unexpected wheel digest, source-build fallback, or implicit dependency installation.
+- Media jobs use the `ubuntu-24.04` runner image family. Their Python/pip/Node inventory (thumbnail job) and FFmpeg/ffprobe/runtime versions (video job) are recorded alongside each generated artifact.
+- Each processing job creates a SHA-256 manifest covering every file handed to the publishing job. A separate, minimal attestation job downloads only that artifact and signs its manifest with a GitHub artifact attestation; the media-processing job never receives OIDC token or attestation-write permissions. The publishing job verifies the attestation against this repository, the exact workflow identity, and the source ref, then independently recomputes every file hash before running the media validator or committing anything.
+- Processing jobs retain read-only repository access. Attestation permissions are limited to the dedicated attestation job; repository write access remains isolated to the publishing job.
+
+### Remaining toolchain considerations
+
+The Pillow wheel is hash-pinned and has no dependencies installed by pip in this job. The project does not have a Node package manifest or third-party Node runtime dependencies. The Ubuntu runner image family is fixed, but GitHub-hosted runner images receive maintenance updates; the exact Python patch release, Node 22 patch release, and Ubuntu apt repository package versions (including FFmpeg) can therefore change. These versions are recorded for auditability, not cryptographically frozen. A future reproducibility requirement would need an immutable runner/container image and a separately maintained, security-updated FFmpeg package lock.
+
+Artifact attestations establish which repository workflow produced the manifest and bind it to its digest; they do not prove that the generated media is benign or correct. The independent media validator remains necessary. PyPI wheel hashes similarly establish byte identity, not that Pillow itself is vulnerability-free.
+
+The Pillow 13.0.0 PyPI release metadata reports Trusted Publishing and provenance metadata for its release files. The workflow's enforcement mechanism is the exact wheel SHA-256 lock; it does not independently verify PyPI's in-toto/Sigstore attestation during each run. Treat those as complementary controls, not interchangeable guarantees.

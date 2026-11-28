@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build-thumbs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -39,7 +39,14 @@ jobs:
           python-version: '3.12'
 
       - name: Install Pillow
-        run: python -m pip install --quiet --only-binary=:all: "Pillow==13.0.0"
+        run: python -m pip install --quiet --require-hashes --only-binary=:all: --no-deps -r requirements-media.txt
+
+      - name: Record build toolchain and Python dependency inventory
+        run: |
+          python --version
+          python -m pip --version
+          node --version
+          python -m pip inspect --local > build-environment.json
 
       - name: Generate image previews and data/thumbs.js
         run: |
@@ -145,6 +152,9 @@ jobs:
       - name: Validate media manifest and thumbnails
         run: node scripts/validate-media.mjs
 
+      - name: Create artifact integrity manifest
+        run: node scripts/artifact-manifest.mjs create .ci-thumb-artifact-manifest.json thumbs data/thumbs.js build-environment.json
+
       - name: Upload generated thumbnails
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -152,13 +162,35 @@ jobs:
           path: |
             thumbs/
             data/thumbs.js
+            build-environment.json
+            .ci-thumb-artifact-manifest.json
+          include-hidden-files: true
           retention-days: 1
 
-  publish-thumbnails:
+  attest-thumbnails:
     needs: build-thumbs
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download thumbnail artifact for attestation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: generated-thumbnails
+          path: .
+      - name: Attest generated thumbnail artifact manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: .ci-thumb-artifact-manifest.json
+
+  publish-thumbnails:
+    needs: attest-thumbnails
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
+      attestations: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -172,6 +204,14 @@ jobs:
         with:
           name: generated-thumbnails
           path: .
+
+      - name: Verify artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify .ci-thumb-artifact-manifest.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/make-thumbs.yml" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+
+      - name: Verify downloaded artifact hashes
+        run: node scripts/artifact-manifest.mjs verify .ci-thumb-artifact-manifest.json thumbs data/thumbs.js build-environment.json
 
       - name: Validate downloaded thumbnails
         run: node scripts/validate-media.mjs

@@ -73,7 +73,7 @@ test("media generation workflows use independent concurrency groups and preserve
     "video publishing must stage generated derivatives only"
   );
   assert.ok(
-    !videoWorkflow.includes("git add -A -- videos\\n"),
+    !/^\\s*git add -A -- videos\\s*$/m.test(videoWorkflow),
     "video publishing must never stage restored original source videos"
   );
 });

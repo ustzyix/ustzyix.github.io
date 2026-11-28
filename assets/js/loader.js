@@ -14,6 +14,7 @@ import {
   visibleVideos
 } from "./media.js";
 import { discoverFiles } from "./manifest.js";
+export { discoverFiles };
 import {
   registerViewLifecycle,
   suspendView,

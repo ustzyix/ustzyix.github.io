@@ -416,3 +416,11 @@ jobs:
           set -euo pipefail
           if [[ -n "$R2_ACCOUNT_ID" ]]; then aws --version; fi
           node scripts/r2-storage.mjs upload-all
+      - name: Verify public R2 media after video upload
+        run: |
+          set -euo pipefail
+          if grep -Eq 'MEDIA_STORAGE_BASE_URL.*https://' data/media-storage.js; then
+            node scripts/validate-media.mjs --strict-generated --verify-remote
+          else
+            echo "Public R2 verification skipped: MEDIA_STORAGE_BASE_URL is not configured."
+          fi

@@ -55,7 +55,12 @@ test("filters projects and switches to the Motion archive", async ({ page }) => 
   await motionProject.click();
 
   await expect(page).toHaveURL(/#videos-01$/);
-  await expect(page.locator(".card").first()).toBeVisible();
+
+  // The previous gallery remains in the DOM as a hidden cached view.
+  // Scope the assertion to the newly active view instead of .card globally.
+  const activeCards = page.locator(".proj-view:not([hidden]) .card");
+  await expect(activeCards.first()).toBeVisible();
+  await expect(activeCards.first()).toHaveAttribute("aria-label", /Velvet/);
   await expect(page.locator("#pm")).not.toHaveClass(/open/);
 });
 

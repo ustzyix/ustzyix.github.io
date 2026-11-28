@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   VIDEO_FORMATS, isPipelineVideo, normalizeMediaBaseUrl,
   resolveMediaSource, resolveVideoPreview
@@ -34,4 +35,14 @@ test("rejects insecure or credential-bearing external storage URLs", () => {
 
 test("non-pipeline video formats have no generated preview convention", () => {
   assert.equal(resolveVideoPreview("movie.avi", "videos"), "");
+});
+
+test("GitHub Actions source filters cover the runtime video format set", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/video-preview.yml", import.meta.url), "utf8");
+  for (const ext of VIDEO_FORMATS) {
+    const short = ext.slice(1);
+    assert.ok(workflow.includes(`-iname '*.${short}'`), `find filter missing ${ext}`);
+    assert.ok(workflow.includes(`"${ext}"`), `manifest filter missing ${ext}`);
+  }
+  assert.ok(workflow.includes('".preview.mp4"'), "preview output should be normalized to MP4");
 });

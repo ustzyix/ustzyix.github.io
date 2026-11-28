@@ -6,7 +6,7 @@ import { normalizeMediaBaseUrl } from "../assets/js/media-source.mjs";
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const storageSource = await readFile(new URL("../data/media-storage.js", import.meta.url), "utf8");
 const errors = [];
-const storageMatch = storageSource.match(/export\\s+const\\s+MEDIA_STORAGE_BASE_URL\\s*=\\s*(["'])(.*?)\\1\\s*;/);
+const storageMatch = storageSource.match(/export\s+const\s+MEDIA_STORAGE_BASE_URL\s*=\s*(["'])(.*?)\1\s*;/);
 let mediaOrigin = "";
 
 if (!storageMatch) {
@@ -19,15 +19,15 @@ if (!storageMatch) {
   }
 }
 
-const metaTags = html.match(/<meta\\b[^>]*>/gi) || [];
+const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
 const cspTag = metaTags.find((tag) =>
-  /http-equiv\\s*=\\s*["']content-security-policy["']/i.test(tag)
+  /http-equiv\s*=\s*["']content-security-policy["']/i.test(tag)
 );
 
 if (!cspTag) {
   errors.push("index.html is missing its Content-Security-Policy meta element.");
 } else {
-  const contentMatch = cspTag.match(/content\\s*=\\s*(["'])(.*?)\\1/i);
+  const contentMatch = cspTag.match(/content\s*=\s*(["'])(.*?)\1/i);
   if (!contentMatch) {
     errors.push("CSP meta element has no quoted content attribute.");
   } else {

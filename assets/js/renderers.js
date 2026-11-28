@@ -964,9 +964,9 @@ export function mountPlaylist(
               tracks.push({
                 file: f,
                 src: appendCacheVersion(
-                `./${encodePath(fDir)}/${encodePath(f)}`,
-                MEDIA_MANIFEST_VERSION
-              ),
+                  `./${encodePath(fDir)}/${encodePath(f)}`,
+                  MEDIA_MANIFEST_VERSION
+                ),
                 title: capOf(f),
                 artist: proj.title || "ustzyix",
                 cover: ""

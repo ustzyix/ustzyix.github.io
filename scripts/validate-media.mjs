@@ -84,12 +84,16 @@ if (typeof MEDIA_MANIFEST_VERSION !== "string" || !/^[a-f0-9]{40}$/i.test(MEDIA_
 }
 
 const html = await readFile(path.join(ROOT, "index.html"), "utf8");
-const versionMeta = html.match(/<meta\\s+name="media-manifest-version"\\s+content="([a-f0-9]{40})"\\s*\\/?s*>/i);
-const versionPreload = html.match(/<link\\s+rel="modulepreload"\\s+href="data\\/thumbs\\.js\\?v=([a-f0-9]{40})"\\s*\\/?s*>/i);
-if (!versionMeta || versionMeta[1] !== MEDIA_MANIFEST_VERSION) {
+const versionMeta = html.includes(
+  `<meta name="media-manifest-version" content="${MEDIA_MANIFEST_VERSION}"/>`
+);
+const versionPreload = html.includes(
+  `<link rel="modulepreload" href="data/thumbs.js?v=${MEDIA_MANIFEST_VERSION}"/>`
+);
+if (!versionMeta) {
   errors.push("index.html media-manifest-version must match data/thumbs.js.");
 }
-if (!versionPreload || versionPreload[1] !== MEDIA_MANIFEST_VERSION) {
+if (!versionPreload) {
   errors.push("index.html must preload the exact versioned data/thumbs.js module.");
 }
 if (!THUMBS_MAP || typeof THUMBS_MAP !== "object" || Array.isArray(THUMBS_MAP)) {

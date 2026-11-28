@@ -4,7 +4,7 @@ export const VIDEO_FORMATS = Object.freeze([".mp4", ".webm", ".mov", ".m4v"]);
 /* Distinguish absolute/external sources from repository-relative paths. */
 export function isExternalMediaUrl(value) {
   return typeof value === "string" &&
-    /^(?:https?:|data:|blob:|\\/\\/)/i.test(value);
+    (/^(?:https?:|data:|blob:)/i.test(value) || value.startsWith("//"));
 }
 
 /* Add a stable manifest revision to generated/local asset URLs. */

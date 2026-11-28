@@ -62,7 +62,7 @@ jobs:
           mkdir -p "$PREVIEW_DIR" "$POSTER_DIR"
 
           mapfile -d '' -t source_files < <(
-            find "$VIDEO_DIR" -maxdepth 1 -type f -iname '*.mp4' -print0
+            find "$VIDEO_DIR" -maxdepth 1 -type f -iregex '.*\\.\\(mp4\\|webm\\|mov\\|m4v\\)' -print0
           )
 
           # Hash source contents rather than relying on checkout timestamps.
@@ -80,11 +80,11 @@ jobs:
           changed_list = Path(os.environ["CHANGED_LIST"])
           manifest_temp = Path(os.environ["MANIFEST_TEMP"])
           force_rebuild = os.environ.get("FORCE_REBUILD", "false").lower() == "true"
-          pipeline_version = 1  # Increment when preview encoding settings change.
+          pipeline_version = 2  # Supports MP4, WebM, MOV, and M4V source containers.
 
           sources = sorted(
               (path for path in video_dir.iterdir()
-               if path.is_file() and path.suffix.lower() == ".mp4"),
+               if path.is_file() and path.suffix.lower() in {".mp4", ".webm", ".mov", ".m4v"}),
               key=lambda path: (path.stem.casefold(), path.name.casefold(), path.name),
           )
 

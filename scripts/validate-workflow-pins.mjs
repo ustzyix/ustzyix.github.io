@@ -36,6 +36,10 @@ if (!/Pillow==13\.0\.0\s+\\\s*--hash=sha256:[a-f0-9]{64}/m.test(requirements)) {
 if (!/pip install[^\n]*--require-hashes[^\n]*--only-binary=:all:[^\n]*--no-deps[^\n]*-r requirements-media\.txt/.test(thumbnailWorkflow)) {
   errors.push("make-thumbs.yml must install the hashed Pillow lock with --require-hashes, binary-only, and --no-deps.");
 }
+if (!/MEDIA_MANIFEST_VERSION:\s*\$\{\{\s*github\.sha\s*\}\}/.test(thumbnailWorkflow)
+    || !thumbnailWorkflow.includes("MEDIA_MANIFEST_VERSION =")) {
+  errors.push("make-thumbs.yml must generate the media manifest cache version from the source commit SHA.");
+}
 
 const jobBlock = (content, jobName) => {
   const start = content.indexOf(`  ${jobName}:\n`);

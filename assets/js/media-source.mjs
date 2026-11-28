@@ -1,6 +1,32 @@
 /* Pure media URL and video pipeline contract; safe to exercise in Node tests. */
 export const VIDEO_FORMATS = Object.freeze([".mp4", ".webm", ".mov", ".m4v"]);
 
+/* Distinguish absolute/external sources from repository-relative paths. */
+export function isExternalMediaUrl(value) {
+  return typeof value === "string" &&
+    (/^(?:https?:|data:|blob:)/i.test(value) || value.startsWith("//"));
+}
+
+/* Add a stable manifest revision to generated/local asset URLs. */
+export function appendCacheVersion(value, version) {
+  if (typeof value !== "string" || !value || !/^[a-f0-9]{40}$/i.test(String(version || ""))) {
+    return value;
+  }
+  if (/^(?:data|blob):/i.test(value)) return value;
+
+  const hashIndex = value.indexOf("#");
+  const resource = hashIndex >= 0 ? value.slice(0, hashIndex) : value;
+  const fragment = hashIndex >= 0 ? value.slice(hashIndex) : "";
+  const queryIndex = resource.indexOf("?");
+  const pathname = queryIndex >= 0 ? resource.slice(0, queryIndex) : resource;
+  const params = queryIndex >= 0
+    ? resource.slice(queryIndex + 1).split("&").filter((item) => item && !/^v=/i.test(item))
+    : [];
+
+  params.push(`v=${encodeURIComponent(version)}`);
+  return `${pathname}?${params.join("&")}${fragment}`;
+}
+
 export function isPipelineVideo(file) {
   return typeof file === "string" &&
     VIDEO_FORMATS.includes(file.slice(file.lastIndexOf(".")).toLowerCase());

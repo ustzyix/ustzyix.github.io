@@ -11,7 +11,19 @@ test("serves the archive and loads its first image without runtime errors", asyn
     }
   });
 
+  const manifestResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/data/thumbs.js"
+  );
+
   await page.goto("/#archive-01");
+
+  const loadedManifest = await manifestResponse;
+  const manifestVersion = await page.locator('meta[name="media-manifest-version"]').getAttribute("content");
+  expect(loadedManifest.ok()).toBe(true);
+  expect(new URL(loadedManifest.url()).searchParams.get("v")).toBe(manifestVersion);
+  expect(await loadedManifest.text()).toContain(
+    `export const MEDIA_MANIFEST_VERSION = "${manifestVersion}";`
+  );
 
   await expect(page).toHaveTitle(/ustzyix/);
   await expect(page.locator(".card").first()).toBeVisible();
@@ -21,6 +33,9 @@ test("serves the archive and loads its first image without runtime errors", asyn
     () => firstImage.evaluate((image) => image.complete && image.naturalWidth > 0),
     { timeout: 20_000 }
   ).toBe(true);
+
+  const imageUrl = await firstImage.getAttribute("src");
+  expect(new URL(imageUrl, baseURL).searchParams.get("v")).toMatch(/^[a-f0-9]{40}$/i);
 
   await expect(page.locator("#count")).toContainText(/\d+ items/);
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveCount(1);

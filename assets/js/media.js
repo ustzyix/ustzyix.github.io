@@ -165,6 +165,12 @@ export const vidObs = new IntersectionObserver(
     entries.forEach((entry) => {
       const videoEl = entry.target;
 
+      // IntersectionObserver may deliver a queued entry after disposal.
+      if (!videoEl.isConnected) {
+        visibleVideos.delete(videoEl);
+        return;
+      }
+
       if (entry.isIntersecting) {
         visibleVideos.add(videoEl);
 

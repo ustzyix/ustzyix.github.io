@@ -4,21 +4,21 @@ import { readFile } from "node:fs/promises";
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const errors = [];
 
-const metaTags = html.match(/<meta\\b[^>]*>/gi) || [];
+const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
 const cspTag = metaTags.find((tag) =>
-  /http-equiv\\s*=\\s*["']content-security-policy["']/i.test(tag)
+  /http-equiv\s*=\s*["']content-security-policy["']/i.test(tag)
 );
 
 if (!cspTag) {
   errors.push("index.html is missing its Content-Security-Policy meta element.");
 } else {
-  const contentMatch = cspTag.match(/content\\s*=\\s*(["'])(.*?)\\1/i);
+  const contentMatch = cspTag.match(/content\s*=\s*(["'])(.*?)\1/i);
   if (!contentMatch) {
     errors.push("CSP meta element has no quoted content attribute.");
   } else {
     const directives = new Map();
     for (const rawDirective of contentMatch[2].split(";")) {
-      const tokens = rawDirective.trim().split(/\\s+/).filter(Boolean);
+      const tokens = rawDirective.trim().split(/\s+/).filter(Boolean);
       if (!tokens.length) continue;
       const name = tokens.shift().toLowerCase();
       if (directives.has(name)) {
@@ -27,7 +27,6 @@ if (!cspTag) {
       }
       directives.set(name, new Set(tokens));
     }
-
     const required = {
       "default-src": ["'self'"],
       "script-src": ["'self'"],
@@ -41,7 +40,6 @@ if (!cspTag) {
       "base-uri": ["'self'"],
       "form-action": ["'self'"]
     };
-
     for (const [name, values] of Object.entries(required)) {
       const actual = directives.get(name);
       if (!actual) {
@@ -49,17 +47,13 @@ if (!cspTag) {
         continue;
       }
       for (const value of values) {
-        if (!actual.has(value)) {
-          errors.push("CSP directive " + name + " must include " + value);
-        }
+        if (!actual.has(value)) errors.push("CSP directive " + name + " must include " + value);
       }
     }
-
     const scriptSrc = directives.get("script-src");
     if (scriptSrc?.has("'unsafe-inline'") || scriptSrc?.has("'unsafe-eval'")) {
       errors.push("script-src must not allow unsafe-inline or unsafe-eval.");
     }
-
     for (const name of ["script-src", "style-src", "font-src", "img-src", "media-src", "frame-src", "connect-src"]) {
       const values = directives.get(name);
       if (values && values.has("https:")) {
@@ -68,7 +62,6 @@ if (!cspTag) {
     }
   }
 }
-
 if (errors.length) {
   console.error("Security policy validation: " + errors.length + " error(s).");
   for (const error of errors) console.error("ERROR: " + error);

@@ -197,7 +197,7 @@ jobs:
       - name: Verify artifact provenance
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh attestation verify .ci-thumb-artifact-manifest.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/make-thumbs.yml" --deny-self-hosted-runners
+        run: gh attestation verify .ci-thumb-artifact-manifest.json --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/make-thumbs.yml" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
 
       - name: Verify downloaded artifact hashes
         run: node scripts/artifact-manifest.mjs verify .ci-thumb-artifact-manifest.json thumbs data/thumbs.js build-environment.json

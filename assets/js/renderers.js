@@ -585,6 +585,40 @@ export function updateCount(msg) {
 
 /* ---------- Mode 2 & 3 (Interactive & Playlist) ---------- */
 
+// External iframe origins must be reviewed and added here explicitly.
+// Keep this list in sync with the frame-src directive in index.html.
+const IFRAME_ALLOWED_HOSTS = new Set([]);
+
+function resolveInteractiveUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+
+  try {
+    const url = new URL(value.trim(), location.href);
+
+    if (url.username || url.password) return "";
+    if (url.port && url.port !== "443" && url.origin !== location.origin) return "";
+
+    // Same-origin previews are permitted; remote embeds require HTTPS and
+    // an exact hostname match (not a suffix or wildcard match).
+    if (url.origin === location.origin) {
+      return url.protocol === "http:" || url.protocol === "https:"
+        ? url.href
+        : "";
+    }
+
+    if (
+      url.protocol === "https:" &&
+      IFRAME_ALLOWED_HOSTS.has(url.hostname.toLowerCase())
+    ) {
+      return url.href;
+    }
+  } catch (_) {
+    return "";
+  }
+
+  return "";
+}
+
 export function mountInteractive(
   proj,
   targetContainer = state.activeViewEl || canvas
@@ -597,10 +631,15 @@ export function mountInteractive(
 
   wrap.className = "ix-wrap";
 
+  const iframeSrc = resolveInteractiveUrl(proj.src);
+  const iframeTitle = proj.title || "Interactive Work";
+
   wrap.innerHTML =
     `<div class="ix-frame">` +
-    `<iframe src="${esc(proj.src || "")}" ` +
-    `title="${esc(proj.title || "Interactive Work")}" ` +
+    (iframeSrc
+      ? `<iframe src="${esc(iframeSrc)}" `
+      : `<p class="ix-error" role="status">Interactive source blocked. Add its HTTPS hostname to the iframe allowlist before enabling this embed.</p><iframe src="about:blank" hidden `) +
+    `title="${esc(iframeTitle)}" ` +
     `sandbox="allow-scripts allow-forms allow-pointer-lock" ` +
     `allow="autoplay; fullscreen" loading="eager"></iframe>` +
     `</div>` +
@@ -616,7 +655,6 @@ export function mountInteractive(
   targetContainer.append(wrap);
 
   const iframe = wrap.querySelector("iframe");
-  const iframeSrc = iframe.getAttribute("src") || "";
   let suspended = false;
 
   registerViewLifecycle(targetContainer, {
@@ -628,7 +666,7 @@ export function mountInteractive(
     resume() {
       if (!suspended) return;
       suspended = false;
-      iframe.src = iframeSrc;
+      if (iframeSrc) iframe.src = iframeSrc;
     },
     destroy() {
       if (document.fullscreenElement && wrap.contains(document.fullscreenElement)) {

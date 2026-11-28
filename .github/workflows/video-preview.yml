@@ -58,16 +58,13 @@ jobs:
           POSTER_DIR="$VIDEO_DIR/posters"
           MANIFEST="$VIDEO_DIR/.preview-manifest.json"
           CHANGED_LIST="$RUNNER_TEMP/changed-videos.nul"
+          SOURCE_LIST="$RUNNER_TEMP/source-videos.nul"
           MANIFEST_TEMP="$RUNNER_TEMP/preview-manifest.json"
-          export VIDEO_DIR PREVIEW_DIR POSTER_DIR MANIFEST CHANGED_LIST MANIFEST_TEMP
+          export VIDEO_DIR PREVIEW_DIR POSTER_DIR MANIFEST CHANGED_LIST SOURCE_LIST MANIFEST_TEMP
 
           mkdir -p "$PREVIEW_DIR" "$POSTER_DIR"
 
-          mapfile -d '' -t source_files < <(
-            find "$VIDEO_DIR" -maxdepth 1 -type f \(
-              -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.m4v'
-            \) -print0
-          )
+          # Python source discovery below writes the shared source list.
 
           # Hash source contents rather than relying on checkout timestamps.
           # Reject case-insensitive stem collisions before generating output paths.
@@ -82,6 +79,7 @@ jobs:
           poster_dir = Path(os.environ["POSTER_DIR"])
           manifest_path = Path(os.environ["MANIFEST"])
           changed_list = Path(os.environ["CHANGED_LIST"])
+          source_list = Path(os.environ["SOURCE_LIST"])
           manifest_temp = Path(os.environ["MANIFEST_TEMP"])
           force_rebuild = os.environ.get("FORCE_REBUILD", "false").lower() == "true"
           pipeline_version = 2  # Supports MP4, WebM, MOV, and M4V source containers.
@@ -159,7 +157,12 @@ jobs:
               print("Manual force rebuild is enabled.")
           PY
 
+          mapfile -d '' -t source_files < "$SOURCE_LIST"
           echo "Source videos found: ${#source_files[@]}"
+          if [[ ${#source_files[@]} -eq 0 ]]; then
+            echo "::error::No source videos discovered; refusing to clean generated assets."
+            exit 1
+          fi
           mapfile -d '' -t changed_files < "$CHANGED_LIST"
           echo "Videos to encode: ${#changed_files[@]}"
 

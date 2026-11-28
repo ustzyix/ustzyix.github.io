@@ -37,12 +37,18 @@ test("non-pipeline video formats have no generated preview convention", () => {
   assert.equal(resolveVideoPreview("movie.avi", "videos"), "");
 });
 
-test("GitHub Actions source filters cover the runtime video format set", async () => {
+test("GitHub Actions source discovery matches the runtime video format set", async () => {
   const workflow = await readFile(new URL("../.github/workflows/video-preview.yml", import.meta.url), "utf8");
-  for (const ext of VIDEO_FORMATS) {
-    const short = ext.slice(1);
-    assert.ok(workflow.includes(`-iname '*.${short}'`), `find filter missing ${ext}`);
-    assert.ok(workflow.includes(`"${ext}"`), `manifest filter missing ${ext}`);
-  }
+
+  // Python is the single source-discovery implementation; do not reintroduce
+  // the previous find/process-substitution path that left Bash's list empty.
+  const sourceFilter = workflow.match(/path\.suffix\.lower\(\) in \{([^}]+)\}/);
+  assert.ok(sourceFilter, "Python source-extension filter missing");
+
+  const workflowFormats = [...sourceFilter[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual([...workflowFormats].sort(), [...VIDEO_FORMATS].sort(), "workflow and runtime video formats must match");
+
+  assert.ok(workflow.includes("source_list.write_bytes"), "Python should write the shared source list");
+  assert.ok(workflow.includes('mapfile -d \'\' -t source_files < "$SOURCE_LIST"'), "Bash should read the shared source list");
   assert.ok(workflow.includes(".preview.mp4"), "preview output should be normalized to MP4");
 });

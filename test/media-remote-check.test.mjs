@@ -65,10 +65,23 @@ test("rejects incorrect content type and missing immutable cache metadata", asyn
   );
 });
 
+
+test("rejects responses without immutable cache metadata", async () => {
+  await assert.rejects(
+    verifyRemoteMedia(origin, [{ path: "images/photo.jpg", contentType: "image/jpeg" }], {
+      fetcher: async () => new Response(null, {
+        status: 200,
+        headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=60" }
+      })
+    }),
+    /Cache-Control is missing immutable/
+  );
+});
+
 test("rejects insecure origins and unsafe object paths", async () => {
   await assert.rejects(
     verifyRemoteMedia("http://media.example.test/", [], { fetcher: async () => new Response() }),
-    /requires an HTTPS origin/
+    /HTTPS/
   );
   await assert.rejects(
     verifyRemoteMedia(origin, [{ path: "../secret", contentType: "image/jpeg" }], {

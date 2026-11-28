@@ -17,9 +17,14 @@ export function appendCacheVersion(value, version) {
   const hashIndex = value.indexOf("#");
   const resource = hashIndex >= 0 ? value.slice(0, hashIndex) : value;
   const fragment = hashIndex >= 0 ? value.slice(hashIndex) : "";
-  const separator = resource.includes("?") ? "&" : "?";
+  const queryIndex = resource.indexOf("?");
+  const pathname = queryIndex >= 0 ? resource.slice(0, queryIndex) : resource;
+  const params = queryIndex >= 0
+    ? resource.slice(queryIndex + 1).split("&").filter((item) => item && !/^v=/i.test(item))
+    : [];
 
-  return `${resource}${separator}v=${encodeURIComponent(version)}${fragment}`;
+  params.push(`v=${encodeURIComponent(version)}`);
+  return `${pathname}?${params.join("&")}${fragment}`;
 }
 
 export function isPipelineVideo(file) {

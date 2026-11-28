@@ -29,8 +29,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      id-token: write
-      attestations: write
 
     steps:
       - name: Checkout repository
@@ -281,11 +279,6 @@ jobs:
       - name: Create video artifact integrity manifest
         run: node scripts/artifact-manifest.mjs create .ci-video-artifact-manifest.json videos/preview videos/posters videos/.preview-manifest.json build-environment.txt
 
-      - name: Attest generated video artifact manifest
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: .ci-video-artifact-manifest.json
-
       - name: Upload generated previews and posters
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -299,8 +292,26 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  publish-previews:
+  attest-previews:
     needs: generate-previews
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download video artifact for attestation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: generated-video-assets
+          path: .
+      - name: Attest generated video artifact manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: .ci-video-artifact-manifest.json
+
+  publish-previews:
+    needs: attest-previews
     runs-on: ubuntu-24.04
     permissions:
       contents: write

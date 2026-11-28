@@ -268,6 +268,8 @@ export function addCard(
   targetContainer = state.activeViewEl || canvas
 ) {
   const el = document.createElement("button");
+  let disposed = false;
+  const posterProbes = [];
 
   el.type = "button";
   el.className = "card in";
@@ -282,11 +284,8 @@ export function addCard(
     "Inspect " + it.caption
   );
 
-  el.addEventListener(
-    "animationend",
-    () => el.classList.add("settled"),
-    { once: true }
-  );
+  const onAnimationEnd = () => el.classList.add("settled");
+  el.addEventListener("animationend", onAnimationEnd, { once: true });
 
   // Gallery uses Preview. Original is reserved for Lightbox.
   const previewSrc = it.previewSrc || it.src;
@@ -315,6 +314,7 @@ export function addCard(
   }
 
   const onReady = () => {
+    if (disposed) return;
     el._mediaReady = true;
     el._hLocked = false;
 
@@ -368,17 +368,18 @@ export function addCard(
       let pIdx = 0;
 
       const tryVidPoster = () => {
-        if (pIdx >= it.thumbCandidates.length) {
+        if (disposed || pIdx >= it.thumbCandidates.length) {
           return;
         }
 
         const url = it.thumbCandidates[pIdx++];
         const probe = new Image();
+        posterProbes.push(probe);
 
         probe.decoding = "async";
 
         probe.onload = () => {
-          if (tok !== state.loadTok) return;
+          if (disposed || tok !== state.loadTok) return;
 
           it.poster = url;
 
@@ -422,6 +423,7 @@ export function addCard(
     let triedWithoutCors = false;
 
     mediaEl.onerror = () => {
+      if (disposed) return;
       if (
         mediaEl.hasAttribute("crossorigin") &&
         !triedWithoutCors
@@ -482,6 +484,7 @@ export function addCard(
       i < 2 && !saveData ? "eager" : "lazy";
 
     mediaEl.onload = () => {
+      if (disposed) return;
       it.resolvedThumb =
         candidates[candIdx] || it.src;
 
@@ -489,6 +492,7 @@ export function addCard(
     };
 
     mediaEl.onerror = () => {
+      if (disposed) return;
       candIdx++;
 
       if (candIdx < candidates.length) {
@@ -527,13 +531,40 @@ export function addCard(
   }
 
   el.onclick = () => {
-    if (!state.modal && !state.pmOpen) {
+    if (!disposed && !state.modal && !state.pmOpen) {
       select(state.entries.indexOf(it), true);
     }
   };
 
   targetContainer.append(el);
   state.cards.push(el);
+
+  return () => {
+    if (disposed) return;
+    disposed = true;
+
+    el.removeEventListener("animationend", onAnimationEnd);
+    el.onclick = null;
+
+    posterProbes.forEach((probe) => {
+      probe.onload = null;
+      probe.onerror = null;
+      probe.src = "";
+    });
+    posterProbes.length = 0;
+
+    mediaEl.onload = null;
+    mediaEl.onerror = null;
+    mediaEl.onloadeddata = null;
+
+    if (it.isVid) {
+      vidObs.unobserve(mediaEl);
+      mediaEl.pause();
+    }
+
+    mediaEl.removeAttribute("src");
+    if (it.isVid) mediaEl.load();
+  };
 }
 
 export function updateCount(msg) {
@@ -580,6 +611,31 @@ export function mountInteractive(
     `<span>Fullscreen</span></button></div>`;
 
   targetContainer.append(wrap);
+
+  const iframe = wrap.querySelector("iframe");
+  const iframeSrc = iframe.getAttribute("src") || "";
+  let suspended = false;
+
+  registerViewLifecycle(targetContainer, {
+    suspend() {
+      if (suspended) return;
+      suspended = true;
+      iframe.src = "about:blank";
+    },
+    resume() {
+      if (!suspended) return;
+      suspended = false;
+      iframe.src = iframeSrc;
+    },
+    destroy() {
+      if (document.fullscreenElement && wrap.contains(document.fullscreenElement)) {
+        document.exitFullscreen().catch(() => {});
+      }
+      iframe.src = "about:blank";
+      wrap.querySelector("#ixFsBtn").onclick = null;
+      wrap.remove();
+    }
+  });
 
   wrap.querySelector("#ixFsBtn").onclick = () => {
     if (document.fullscreenElement) {
@@ -644,6 +700,7 @@ export function mountPlaylist(
 
   aud.preload = "metadata";
   activeAudio = aud;
+  let destroyed = false;
 
   const wrap = document.createElement("div");
 
@@ -808,13 +865,39 @@ export function mountPlaylist(
 
   renderTracks();
 
+  registerViewLifecycle(targetContainer, {
+    suspend() {
+      aud.pause();
+      setPlayIcon(false);
+    },
+    resume() {},
+    destroy() {
+      destroyed = true;
+      aud.pause();
+      aud.ontimeupdate = null;
+      aud.onloadedmetadata = null;
+      aud.onended = null;
+      aud.removeAttribute("src");
+      aud.load();
+
+      wrap.querySelectorAll("button").forEach((button) => {
+        button.onclick = null;
+      });
+
+      if (activeAudio === aud) activeAudio = null;
+      wrap.remove();
+    }
+  });
+
   if (proj.discover !== false) {
-    scheduleIdle(() =>
+    scheduleIdle(() => {
+      if (destroyed) return;
       discoverFiles(
         fDir,
         AUD_OK,
         proj.id,
         (files) => {
+          if (destroyed) return;
           const have = new Set(
             tracks.map((x) => x.file)
           );
@@ -833,7 +916,7 @@ export function mountPlaylist(
 
           renderTracks();
         }
-      )
-    );
+      );
+    });
   }
 }

@@ -215,44 +215,72 @@ export function syncCardVideos(pauseAll = false) {
   });
 }
 
-/* ---------- Async Image Decode Cache ---------- */
+/* ---------- Async Image Decode Cache (LRU) ---------- */
 
+const DECODE_CACHE_LIMIT = 4;
 const decoded = new Map();
 
+function touchDecoded(src, record) {
+  decoded.delete(src);
+  decoded.set(src, record);
+}
+
 export function predecode(src) {
-  let rec = decoded.get(src);
-
-  if (!rec) {
-    const im = new Image();
-
-    im.decoding = "async";
-    im.src = src;
-
-    const prom = (
-      im.decode
-        ? im.decode().then(() => im.naturalWidth > 0)
-        : new Promise((resolve) => {
-            im.onload = () => {
-              resolve(im.naturalWidth > 0);
-            };
-
-            im.onerror = () => resolve(false);
-          })
-    ).catch(() => false);
-
-    rec = {
-      im,
-      prom
-    };
-
-    decoded.set(src, rec);
-
-    if (decoded.size > 4) {
-      decoded.delete(
-        decoded.keys().next().value
-      );
-    }
+  if (typeof src !== "string" || !src) {
+    return Promise.resolve(false);
   }
 
-  return rec.prom;
+  let record = decoded.get(src);
+
+  if (record) {
+    // Map insertion order is the LRU ordering: newest access is last.
+    touchDecoded(src, record);
+    return record.promise;
+  }
+
+  const image = new Image();
+  image.decoding = "async";
+
+  let created;
+  const promise = new Promise((resolve) => {
+    if (typeof image.decode === "function") {
+      image.src = src;
+      image.decode()
+        .then(() => resolve(image.naturalWidth > 0))
+        .catch(() => resolve(false));
+      return;
+    }
+
+    // Register handlers before assigning src to avoid missing a fast load.
+    image.onload = () => resolve(image.naturalWidth > 0);
+    image.onerror = () => resolve(false);
+    image.src = src;
+  })
+    .then((ok) => {
+      image.onload = null;
+      image.onerror = null;
+
+      // Failed decodes are not cached; a later selection can retry.
+      if (!ok && decoded.get(src) === created) {
+        decoded.delete(src);
+      }
+
+      return ok;
+    })
+    .catch(() => {
+      if (decoded.get(src) === created) {
+        decoded.delete(src);
+      }
+      return false;
+    });
+
+  created = { image, promise };
+  decoded.set(src, created);
+
+  while (decoded.size > DECODE_CACHE_LIMIT) {
+    const leastRecentlyUsed = decoded.keys().next().value;
+    decoded.delete(leastRecentlyUsed);
+  }
+
+  return promise;
 }

@@ -29,6 +29,13 @@ for (const header of [
 if (!config.includes('ORIGIN_URL = "https://ustzyix.github.io"')) {
   errors.push("Wrangler configuration must use the fixed HTTPS GitHub Pages origin.");
 }
+if (!config.includes("[previews]") || !config.includes('[previews.vars]') ||
+    !config.includes('ORIGIN_URL = "https://ustzyix.github.io"')) {
+  errors.push("Wrangler Previews must define their own fixed HTTPS origin variable.");
+}
+if (!docs.includes("npx wrangler deploy") || !docs.includes("npx wrangler preview")) {
+  errors.push("Edge proxy documentation must distinguish production deploy and branch Preview commands.");
+}
 if (!docs.includes("domain that you control") || !docs.includes("Rollback")) {
   errors.push("Edge proxy setup documentation must explain the custom-domain prerequisite and rollback.");
 }

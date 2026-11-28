@@ -7,6 +7,8 @@ on:
     paths:
       - 'videos/**'
       - '.github/workflows/video-preview.yml'
+      - 'data/videos-*.js'
+      - 'data/media-storage.js'
 
   workflow_dispatch:
     inputs:
@@ -249,6 +251,9 @@ jobs:
 
           echo "Video asset generation and cleanup completed."
           find "$PREVIEW_DIR" "$POSTER_DIR" -maxdepth 1 -type f -print
+
+          # Fail the workflow if any source video is still missing a generated asset.
+          node scripts/validate-media.mjs --strict-generated
 
       - name: Commit previews
         shell: bash

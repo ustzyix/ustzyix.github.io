@@ -118,7 +118,28 @@ export function fillExif(it, mediaEl) {
 
 /* ---------- Lightbox ---------- */
 
+let lightboxOpener = null;
+
+function focusableLightboxElements() {
+  return [...lb.querySelectorAll(
+    'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), video[controls], [tabindex]:not([tabindex="-1"])'
+  )].filter((el) =>
+    !el.hidden &&
+    el.getAttribute("aria-hidden") !== "true" &&
+    el.getClientRects().length > 0
+  );
+}
+
+function focusFirstLightboxElement() {
+  const first = focusableLightboxElements()[0] || $("#lbX");
+  first.focus({ preventScroll: true });
+}
+
 export function openLb() {
+  if (!state.modal) {
+    lightboxOpener = document.activeElement;
+  }
+
   state.modal = true;
 
   topBar.inert = true;
@@ -147,6 +168,12 @@ export function closeLb() {
 
   body.classList.remove("modal-active");
   lb.classList.remove("open");
+
+  const opener = lightboxOpener;
+  lightboxOpener = null;
+  if (opener?.isConnected && !opener.inert && !opener.disabled) {
+    opener.focus({ preventScroll: true });
+  }
 
   // Stop Original immediately.
   lbVid.pause();
@@ -526,7 +553,54 @@ addEventListener("keydown", (e) => {
   if (!state.modal) return;
 
   if (e.key === "Escape") {
+    e.preventDefault();
     closeLb();
+    return;
+  }
+
+  // Let native video controls and editable fields handle their own keys.
+  const target = e.target;
+  const inEditableControl = target instanceof Element &&
+    !!target.closest('input, textarea, select, [contenteditable="true"]');
+  const inMediaControls = target === lbVid ||
+    (target instanceof Element && !!target.closest("video, audio"));
+
+  if (e.key === "Tab" && !inMediaControls) {
+    const focusables = focusableLightboxElements();
+    if (!focusables.length) {
+      e.preventDefault();
+      $("#lbX").focus({ preventScroll: true });
+      return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+
+    if (e.shiftKey && (active === first || !lb.contains(active))) {
+      e.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!e.shiftKey && (active === last || !lb.contains(active))) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+    return;
+  }
+
+  if (
+    !inEditableControl &&
+    !inMediaControls &&
+    (e.key === "ArrowLeft" || e.key === "ArrowRight")
+  ) {
+    e.preventDefault();
+    const delta = e.key === "ArrowRight" ? 1 : -1;
+    select(state.cur + delta, true);
+  }
+});
+
+addEventListener("focusin", (e) => {
+  if (state.modal && !lb.contains(e.target)) {
+    focusFirstLightboxElement();
   }
 });
 

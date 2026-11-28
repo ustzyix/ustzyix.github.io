@@ -48,6 +48,13 @@ jobs:
           node --version
           python -m pip inspect --local > build-environment.json
 
+      - name: Restore missing source images from Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+        run: node scripts/r2-storage.mjs download-images
       - name: Generate image previews and data/thumbs.js
         env:
           MEDIA_MANIFEST_VERSION: ${{ github.sha }}

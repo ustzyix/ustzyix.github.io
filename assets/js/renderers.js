@@ -559,6 +559,7 @@ export function addCard(
 
     if (it.isVid) {
       vidObs.unobserve(mediaEl);
+      visibleVideos.delete(mediaEl);
       mediaEl.pause();
     }
 
@@ -771,8 +772,12 @@ export function mountPlaylist(
 
     if (autoPlay) {
       aud.play()
-        .then(() => setPlayIcon(true))
-        .catch(() => setPlayIcon(false));
+        .then(() => {
+          if (!destroyed) setPlayIcon(true);
+        })
+        .catch(() => {
+          if (!destroyed) setPlayIcon(false);
+        });
     }
   }
 
@@ -819,7 +824,9 @@ export function mountPlaylist(
 
     if (aud.paused) {
       aud.play()
-        .then(() => setPlayIcon(true))
+        .then(() => {
+          if (!destroyed) setPlayIcon(true);
+        })
         .catch(() => {});
     } else {
       aud.pause();

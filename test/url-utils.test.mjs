@@ -16,3 +16,10 @@ test("safeDecode normalizes non-string input safely", () => {
   assert.equal(safeDecode(null), "");
   assert.equal(safeDecode(42), "42");
 });
+
+test("main runtime uses safe decoding for initial and changed hash fragments", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const main = await readFile(new URL("../assets/js/main.js", import.meta.url), "utf8");
+  assert.match(main, /safeDecode\\(location\\.hash\\.replace/);
+  assert.doesNotMatch(main, /decodeURIComponent\\(location\\.hash/);
+});

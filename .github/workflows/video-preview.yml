@@ -290,7 +290,10 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: generated-video-assets
-          path: .
+          path: videos
+
+      - name: Validate downloaded previews and posters
+        run: node scripts/validate-media.mjs --strict-generated
 
       - name: Commit previews
         shell: bash

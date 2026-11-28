@@ -1,9 +1,10 @@
 /* Read-only discovery against the generated media manifest. */
-import { MEDIA_MANIFEST } from "../../data/thumbs.js";
+import { mediaManifestReady } from "./media-manifest.mjs";
 import { state } from "./state.js";
 
-export function discoverFiles(folder, regex, pid, onFiles) {
-  const names = MEDIA_MANIFEST?.[folder];
+export async function discoverFiles(folder, regex, pid, onFiles) {
+  const manifest = await mediaManifestReady;
+  const names = manifest.MEDIA_MANIFEST?.[folder];
 
   if (!Array.isArray(names)) return;
 

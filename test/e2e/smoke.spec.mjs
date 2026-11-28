@@ -27,6 +27,19 @@ test("serves the archive and loads its first image without runtime errors", asyn
   expect(failures).toEqual([]);
 });
 
+test("prefetches the Motion data module during initial startup", async ({ page }) => {
+  const motionModuleResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/data/videos-01.js";
+  });
+
+  await page.goto("/#archive-01");
+  await expect(page.locator(".card").first()).toBeVisible();
+
+  const response = await motionModuleResponse;
+  expect(response.ok()).toBe(true);
+});
+
 test("opens the Lightbox and restores focus after Escape", async ({ page }) => {
   await page.goto("/#archive-01");
 

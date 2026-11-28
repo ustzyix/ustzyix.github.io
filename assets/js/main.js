@@ -198,6 +198,8 @@ pm.onclick = (e) => {
 const initHash = safeDecode(location.hash.replace(/^#/, ""));
 const startProj = PROJECTS.find((p) => p.id === initHash) || PROJECTS[0];
 loadProject(startProj, false);
+// Start independent project-data imports while the active view is initializing.
+void prefetchProjects();
 addEventListener("hashchange", () => {
   const h = safeDecode(location.hash.replace(/^#/, ""));
   const found = PROJECTS.find((p) => p.id === h);

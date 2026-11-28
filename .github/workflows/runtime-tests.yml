@@ -24,6 +24,8 @@ jobs:
         run: node --test test/*.test.mjs
       - name: Validate security policy
         run: node scripts/validate-security.mjs
+      - name: Validate workflow dependency pins
+        run: node scripts/validate-workflow-pins.mjs
       - name: Validate repository media
         # Generated preview/poster completeness is enforced by the video generator
         # after it creates outputs; PR runtime tests may not contain those assets yet.

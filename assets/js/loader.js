@@ -17,7 +17,7 @@ import {
 } from "./media.js";
 import { discoverFiles } from "./manifest.js";
 import { MEDIA_STORAGE_BASE_URL } from "../../data/media-storage.js";
-import { appendCacheVersion, resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
+import { appendCacheVersion, isExternalMediaUrl, resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
 import { createModuleLoader } from "./module-loader.mjs";
 export { discoverFiles };
 import {
@@ -188,12 +188,16 @@ export function toEntry(
       : 0;
 
   // Original source remains the canonical source.
-  const src =
-    p.src ||
-    appendCacheVersion(
-      resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL),
-      MEDIA_MANIFEST_VERSION
-    );
+  const src = p.src
+    ? (
+        isExternalMediaUrl(p.src)
+          ? p.src
+          : appendCacheVersion(p.src, MEDIA_MANIFEST_VERSION)
+      )
+    : appendCacheVersion(
+        resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL),
+        MEDIA_MANIFEST_VERSION
+      );
 
   // Preview may be explicitly declared in project data.
   // MP4 files use the GitHub Actions naming convention.
@@ -211,7 +215,7 @@ export function toEntry(
         fDir,
         MEDIA_STORAGE_BASE_URL
       );
-      previewSrc = isDirectUrl(rawPreview)
+      previewSrc = isExternalMediaUrl(rawPreview)
         ? resolvedPreview
         : appendCacheVersion(resolvedPreview, MEDIA_MANIFEST_VERSION);
     } else if (resolveVideoPreview(file, fDir, MEDIA_STORAGE_BASE_URL)) {
@@ -249,7 +253,7 @@ export function toEntry(
     isVid,
     allowVidThumb
   ).map((url) =>
-    isDirectUrl(url)
+    isExternalMediaUrl(url)
       ? url
       : appendCacheVersion(url, MEDIA_MANIFEST_VERSION)
   );

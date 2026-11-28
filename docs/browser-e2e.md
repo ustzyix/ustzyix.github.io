@@ -13,6 +13,12 @@ The smoke suite verifies:
 
 The suite intentionally tests user-visible flows rather than internal module functions. It does not replace unit tests, accessibility audits, security validation, or a full cross-browser matrix.
 
+## Parallel project-data loading
+
+At startup, the active project's data import begins first. The prefetch scheduler then starts other project-data imports concurrently, with a maximum of three workers. Requests for the same module share one in-flight promise, and failed imports are evicted so a later project selection or prefetch can retry them. This applies only to small project metadata modules; image and video loading retain their existing lazy-loading behavior.
+
+The E2E suite checks that the Motion data module is requested during initial Archive startup. Unit tests cover concurrent independent imports, duplicate-request deduplication, invalid exports, and retry after a failed import.
+
 ## Run locally
 
 Requires Node.js 22+ and Python 3.

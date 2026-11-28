@@ -13,7 +13,8 @@ import {
 } from "./media.js";
 
 import { select } from "./lightbox.js";
-import { discoverFiles } from "./loader.js";
+import { discoverFiles } from "./manifest.js";
+import { registerViewLifecycle } from "./view-lifecycle.js";
 
 /* ---------- Desktop-Only Mouse Parallax ---------- */
 

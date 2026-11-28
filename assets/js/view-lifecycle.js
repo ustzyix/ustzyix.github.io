@@ -26,6 +26,9 @@ export function destroyView(viewEl) {
 
   const controller = controllers.get(viewEl);
   controllers.delete(viewEl);
-  controller?.destroy?.();
-  viewEl.remove();
+  try {
+    controller?.destroy?.();
+  } finally {
+    viewEl.remove();
+  }
 }

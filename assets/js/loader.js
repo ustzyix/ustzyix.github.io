@@ -557,6 +557,7 @@ export async function loadProject(baseProj, pushHash) {
   registerViewLifecycle(viewEl, {
     suspend() {
       viewCards.forEach((card) => {
+        card._suspended = true;
         const video = card.querySelector("video");
         if (!video) return;
 
@@ -575,6 +576,7 @@ export async function loadProject(baseProj, pushHash) {
     },
     resume() {
       viewCards.forEach((card) => {
+        card._suspended = false;
         const video = card.querySelector("video");
         if (video) vidObs.observe(video);
       });

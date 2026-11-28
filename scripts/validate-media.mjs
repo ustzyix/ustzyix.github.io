@@ -77,8 +77,11 @@ function compareFileLists(label, manifestFiles, actualFiles) {
 
 const source = await readFile(path.join(ROOT, "data/thumbs.js"), "utf8");
 const dataUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-const { THUMBS_MAP, MEDIA_MANIFEST } = await import(dataUrl);
+const { MEDIA_MANIFEST_VERSION, THUMBS_MAP, MEDIA_MANIFEST } = await import(dataUrl);
 
+if (typeof MEDIA_MANIFEST_VERSION !== "string" || !/^[a-f0-9]{40}$/i.test(MEDIA_MANIFEST_VERSION)) {
+  errors.push("MEDIA_MANIFEST_VERSION must be a full 40-character Git commit SHA.");
+}
 if (!THUMBS_MAP || typeof THUMBS_MAP !== "object" || Array.isArray(THUMBS_MAP)) {
   errors.push("THUMBS_MAP must be an object.");
 }

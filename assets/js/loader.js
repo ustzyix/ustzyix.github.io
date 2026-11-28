@@ -1,6 +1,8 @@
 /* Project media normalization, detail loading, folder discovery, and view lifecycle. */
 import { GALLERY as G } from "../../data/projects.js";
-import { MEDIA_MANIFEST_VERSION, THUMBS_MAP } from "../../data/thumbs.js";
+import { MEDIA_MANIFEST_VERSION, mediaManifestReady } from "./media-manifest.mjs";
+
+let THUMBS_MAP = {};
 
 import {
   $, state, body, stage, canvas,
@@ -31,6 +33,11 @@ import {
 } from "./renderers.js";
 
 const PROJECTS = G.projects || [];
+
+const manifestReady = mediaManifestReady.then((manifest) => {
+  THUMBS_MAP = manifest.THUMBS_MAP || {};
+  return manifest;
+});
 
 /* ---------- Thumbnail Directory & Extension Resolvers ---------- */
 
@@ -495,6 +502,12 @@ export async function loadProject(baseProj, pushHash) {
   }
 
   state.activeProj = proj;
+
+  await manifestReady;
+  if (tok !== state.loadTok) {
+    viewEl.remove();
+    return;
+  }
 
   if (!ok && proj.data) {
     updateCount(

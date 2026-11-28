@@ -10,6 +10,7 @@ import {
   fetchProjectDetail, prefetchProjects, loadProject, projectStore
 } from "./loader.js";
 import { closePm } from "./overlays.js";
+export { closePm };
 
 const PROJECTS = GALLERY.projects || [];
 

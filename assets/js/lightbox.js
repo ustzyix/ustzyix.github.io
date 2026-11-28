@@ -137,7 +137,10 @@ function focusFirstLightboxElement() {
 
 export function openLb() {
   if (!state.modal) {
-    lightboxOpener = document.activeElement;
+    const selectedCard = state.cards[state.cur];
+    lightboxOpener = selectedCard?.isConnected
+      ? selectedCard
+      : document.activeElement;
   }
 
   state.modal = true;
@@ -553,6 +556,10 @@ addEventListener("keydown", (e) => {
   if (!state.modal) return;
 
   if (e.key === "Escape") {
+    // Preserve the browser's native Escape behavior while media is fullscreen.
+    if (document.fullscreenElement && lb.contains(document.fullscreenElement)) {
+      return;
+    }
     e.preventDefault();
     closeLb();
     return;

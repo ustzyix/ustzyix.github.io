@@ -8,8 +8,8 @@ const validPolicy = [
   "style-src 'self' https://fonts.googleapis.com",
   "style-src-attr 'unsafe-inline'",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
+  "img-src 'self' data: blob: https://*.r2.dev",
+  "media-src 'self' blob: https://*.r2.dev",
   "frame-src 'self'",
   "connect-src 'self'",
   "object-src 'none'",
@@ -21,11 +21,24 @@ test("accepts the reviewed site CSP source allowlist", () => {
   assert.deepEqual(validateCspPolicy(validPolicy), []);
 });
 
-test("rejects wildcard and broad scheme sources", () => {
+test("rejects unreviewed wildcard and broad scheme sources", () => {
   for (const source of ["*", "https:", "http:", "https://*.example.org"]) {
     const policy = validPolicy.replace("script-src 'self'", "script-src 'self' " + source);
     assert.ok(validateCspPolicy(policy).some((error) => error.includes("unapproved source")), source);
   }
+});
+
+test("allows R2 development origin only for image and media directives", () => {
+  assert.deepEqual(validateCspPolicy(validPolicy), []);
+  assert.deepEqual(validateCspPolicy(validPolicy, "https://pub-example.r2.dev"), []);
+  const unsafe = validPolicy.replace("script-src 'self'", "script-src 'self' https://*.r2.dev");
+  assert.ok(validateCspPolicy(unsafe).some((error) => error.includes("script-src")));
+});
+
+test("requires an exact CSP source when a custom media hostname is configured", () => {
+  assert.ok(validateCspPolicy(validPolicy, "https://media.example.net").some((error) => error.includes("unapproved source")));
+  const exact = validPolicy.replaceAll("https://*.r2.dev", "https://media.example.net");
+  assert.deepEqual(validateCspPolicy(exact, "https://media.example.net"), []);
 });
 
 test("rejects unsafe script execution allowances", () => {

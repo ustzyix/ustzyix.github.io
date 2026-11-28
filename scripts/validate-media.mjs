@@ -1,11 +1,25 @@
 #!/usr/bin/env node
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { normalizeMediaBaseUrl } from "../assets/js/media-source.mjs";
 
 const ROOT = process.cwd();
 const strictGenerated = process.argv.includes("--strict-generated");
 const errors = [];
 const warnings = [];
+
+const storageSource = await readFile(path.join(ROOT, "data/media-storage.js"), "utf8");
+const storageMatch = storageSource.match(/export\s+const\s+MEDIA_STORAGE_BASE_URL\s*=\s*(["'])(.*?)\1\s*;/);
+let remoteStorageEnabled = false;
+if (!storageMatch) {
+  errors.push("data/media-storage.js must export MEDIA_STORAGE_BASE_URL as a string.");
+} else {
+  try {
+    remoteStorageEnabled = Boolean(normalizeMediaBaseUrl(storageMatch[2]));
+  } catch (error) {
+    errors.push("Invalid MEDIA_STORAGE_BASE_URL: " + error.message);
+  }
+}
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]);
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
@@ -63,7 +77,7 @@ function validateNames(label, values) {
   return valid;
 }
 
-function compareFileLists(label, manifestFiles, actualFiles) {
+function compareFileLists(label, manifestFiles, actualFiles, allowRemote = false) {
   const declared = new Set(manifestFiles);
   const actual = new Set(actualFiles);
 
@@ -71,7 +85,9 @@ function compareFileLists(label, manifestFiles, actualFiles) {
     if (!declared.has(file)) errors.push(`${label}/${file} exists but is missing from MEDIA_MANIFEST.`);
   }
   for (const file of declared) {
-    if (!actual.has(file)) errors.push(`MEDIA_MANIFEST declares missing file: ${label}/${file}`);
+    if (!actual.has(file) && !allowRemote) {
+      errors.push(`MEDIA_MANIFEST declares missing file: ${label}/${file}`);
+    }
   }
 }
 
@@ -107,9 +123,9 @@ const images = validateNames("images", MEDIA_MANIFEST?.images);
 const videos = validateNames("videos", MEDIA_MANIFEST?.videos);
 const audio = validateNames("audio", MEDIA_MANIFEST?.audio);
 
-compareFileLists("images", images, await listMedia("images", IMAGE_EXTS));
-compareFileLists("videos", videos, await listMedia("videos", VIDEO_EXTS));
-compareFileLists("audio", audio, await listMedia("audio", AUDIO_EXTS));
+compareFileLists("images", images, await listMedia("images", IMAGE_EXTS), remoteStorageEnabled);
+compareFileLists("videos", videos, await listMedia("videos", VIDEO_EXTS), remoteStorageEnabled);
+compareFileLists("audio", audio, await listMedia("audio", AUDIO_EXTS), remoteStorageEnabled);
 
 const thumbnailTargets = new Map();
 
@@ -163,7 +179,9 @@ for (const video of videos.filter((name) => VIDEO_EXTS.has(path.extname(name).to
   expectedPreviews.add(path.basename(preview));
   expectedPosters.add(path.basename(poster));
 
-  if (!(await exists(preview))) reportGeneratedIssue(`Missing generated video preview: ${preview}`);
+  if (!remoteStorageEnabled && !(await exists(preview))) {
+    reportGeneratedIssue(`Missing generated video preview: ${preview}`);
+  }
   if (!(await exists(poster))) reportGeneratedIssue(`Missing generated video poster: ${poster}`);
 }
 
@@ -182,7 +200,7 @@ for (const [folder, expected, pattern] of [
   }
 }
 
-console.log(`Media validation: ${errors.length} error(s), ${warnings.length} warning(s).`);
+console.log(`Media validation: ${errors.length} error(s), ${warnings.length} warning(s); storage=${remoteStorageEnabled ? "remote-enabled" : "repository"}.`);
 for (const warning of warnings) console.warn(`WARN: ${warning}`);
 for (const error of errors) console.error(`ERROR: ${error}`);
 

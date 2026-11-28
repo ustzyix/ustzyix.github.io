@@ -37,6 +37,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Restore missing source videos from Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+        run: node scripts/r2-storage.mjs download-videos
       - name: Install FFmpeg
         shell: bash
         run: |
@@ -382,3 +389,30 @@ jobs:
 
           echo "::error::Could not push generated video assets after 3 attempts."
           exit 1
+  upload-r2-media:
+    if: github.ref == 'refs/heads/main'
+    needs: attest-previews
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Download generated video previews
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: generated-video-assets
+          path: .
+      - name: Upload and verify original media and video previews in Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$R2_ACCOUNT_ID" ]]; then aws --version; fi
+          node scripts/r2-storage.mjs upload-all

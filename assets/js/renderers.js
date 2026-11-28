@@ -17,7 +17,8 @@ import { select } from "./lightbox.js";
 import { discoverFiles } from "./manifest.js";
 import { registerViewLifecycle } from "./view-lifecycle.js";
 import { MEDIA_MANIFEST_VERSION } from "./media-manifest.mjs";
-import { appendCacheVersion, isExternalMediaUrl } from "./media-source.mjs";
+import { MEDIA_STORAGE_BASE_URL } from "../../data/media-storage.js";
+import { appendCacheVersion, isExternalMediaUrl, resolveMediaSource } from "./media-source.mjs";
 
 /* ---------- Desktop-Only Mouse Parallax ---------- */
 
@@ -726,10 +727,13 @@ export function mountPlaylist(
         ? (
             isExternalMediaUrl(t.src)
               ? t.src
-              : appendCacheVersion(t.src, MEDIA_MANIFEST_VERSION)
+              : appendCacheVersion(
+                  resolveMediaSource(t.src, fDir, MEDIA_STORAGE_BASE_URL),
+                  MEDIA_MANIFEST_VERSION
+                )
           )
         : appendCacheVersion(
-            `./${encodePath(fDir)}/${encodePath(file)}`,
+            resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL),
             MEDIA_MANIFEST_VERSION
           ),
       title: t.title || capOf(file),
@@ -964,7 +968,7 @@ export function mountPlaylist(
               tracks.push({
                 file: f,
                 src: appendCacheVersion(
-                  `./${encodePath(fDir)}/${encodePath(f)}`,
+                  resolveMediaSource(f, fDir, MEDIA_STORAGE_BASE_URL),
                   MEDIA_MANIFEST_VERSION
                 ),
                 title: capOf(f),

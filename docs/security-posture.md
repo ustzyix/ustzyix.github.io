@@ -66,3 +66,11 @@ The Pillow wheel is hash-pinned and has no dependencies installed by pip in this
 Artifact attestations establish which repository workflow produced the manifest and bind it to its digest; they do not prove that the generated media is benign or correct. The independent media validator remains necessary. PyPI wheel hashes similarly establish byte identity, not that Pillow itself is vulnerability-free.
 
 The Pillow 13.0.0 PyPI release metadata reports Trusted Publishing and provenance metadata for its release files. The workflow's enforcement mechanism is the exact wheel SHA-256 lock; it does not independently verify PyPI's in-toto/Sigstore attestation during each run. Treat those as complementary controls, not interchangeable guarantees.
+
+## Runtime input and CSP validation
+
+- `scripts/csp-policy.mjs` maintains an exact source allowlist for every directive in the meta-delivered CSP. It rejects wildcard sources, broad scheme sources, unreviewed origins/directives, duplicate directives, and unsafe script execution sources. The only inline exception is `style-src-attr 'unsafe-inline'`, retained for current runtime style attributes.
+- The policy validator deliberately does not claim to enforce response-header-only controls such as `frame-ancestors`; those remain a hosting-layer concern.
+- Project hash fragments are decoded through the shared `safeDecode` helper. Malformed percent-encoding is preserved as an unmatched identifier rather than throwing during application startup or a hash-change event.
+- Runtime HTML templates continue to escape text and attribute values before assigning `innerHTML`; iframe sources are parsed as URLs and restricted to same-origin HTTP(S) or explicitly allowlisted HTTPS hosts. The external iframe host allowlist remains empty.
+- Node tests cover CSP allowlist regressions and malformed hash decoding. These tests validate code contracts; they do not replace browser-based testing or a deployed response-header scan.

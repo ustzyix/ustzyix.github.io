@@ -1,5 +1,7 @@
 /* Shared state and project manifest bootstrap. */
 import { GALLERY } from "../../data/projects.js";
+import { safeDecode } from "./url-utils.mjs";
+export { safeDecode };
 
 const G = GALLERY || {};
 export const PROJECTS =
@@ -27,13 +29,6 @@ export const PROJECTS =
       ];
 
 export const cleanDir = (d) => String(d || "").replace(/^\.?\/+|\/+$/g, "");
-export const safeDecode = (s) => {
-  try {
-    return decodeURIComponent(s);
-  } catch (_) {
-    return s;
-  }
-};
 export const encodePath = (p) =>
   String(p || "")
     .split("/")

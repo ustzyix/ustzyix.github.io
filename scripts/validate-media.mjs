@@ -138,7 +138,7 @@ for (const image of images) {
 const expectedPreviews = new Set();
 const expectedPosters = new Set();
 
-for (const video of videos.filter((name) => path.extname(name).toLowerCase() === ".mp4")) {
+for (const video of videos.filter((name) => VIDEO_EXTS.has(path.extname(name).toLowerCase()))) {
   const stem = path.basename(video, path.extname(video));
   const preview = `videos/preview/${stem}.preview.mp4`;
   const poster = `videos/posters/${stem}.webp`;

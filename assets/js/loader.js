@@ -14,6 +14,8 @@ import {
   visibleVideos
 } from "./media.js";
 import { discoverFiles } from "./manifest.js";
+import { MEDIA_STORAGE_BASE_URL } from "../../data/media-storage.js";
+import { resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
 export { discoverFiles };
 import {
   registerViewLifecycle,
@@ -138,20 +140,6 @@ export function buildThumbCandidates(
   return list;
 }
 
-/* ---------- Video Source Resolver ---------- */
-
-function resolveMediaSource(value, folder) {
-  if (!value) return "";
-
-  if (isDirectUrl(value)) {
-    return value;
-  }
-
-  return `./${encodePath(folder)}/${encodePath(
-    String(value).replace(/^\.?\//, "")
-  )}`;
-}
-
 /* ---------- Normalize Media Entry ---------- */
 
 export function toEntry(
@@ -194,7 +182,7 @@ export function toEntry(
   // Original source remains the canonical source.
   const src =
     p.src ||
-    `./${encodePath(fDir)}/${encodePath(file)}`;
+    resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL);
 
   // Preview may be explicitly declared in project data.
   // MP4 files use the GitHub Actions naming convention.
@@ -209,14 +197,11 @@ export function toEntry(
     if (rawPreview) {
       previewSrc = resolveMediaSource(
         rawPreview,
-        fDir
+        fDir,
+        MEDIA_STORAGE_BASE_URL
       );
-    } else if (/\.mp4$/i.test(file)) {
-      const previewFile =
-        `${file.replace(/\.[^/.]+$/, "")}.preview.mp4`;
-
-      previewSrc =
-        `./${encodePath(fDir)}/preview/${encodePath(previewFile)}`;
+    } else if (resolveVideoPreview(file, fDir, MEDIA_STORAGE_BASE_URL)) {
+      previewSrc = resolveVideoPreview(file, fDir, MEDIA_STORAGE_BASE_URL);
     } else {
       previewSrc = src;
     }
@@ -228,7 +213,7 @@ export function toEntry(
   // Generated video Poster convention:
   // videos/posters/<original-name>.webp
   const generatedVideoPoster =
-    isVid && /\.mp4$/i.test(file)
+    isVid && /\.(mp4|webm|mov|m4v)$/i.test(file)
       ? `${fDir}/posters/${file.replace(/\.[^/.]+$/, "")}.webp`
       : "";
 

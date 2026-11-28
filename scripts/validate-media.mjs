@@ -9,7 +9,7 @@ const errors = [];
 const warnings = [];
 
 const storageSource = await readFile(path.join(ROOT, "data/media-storage.js"), "utf8");
-const storageMatch = storageSource.match(/export\\s+const\\s+MEDIA_STORAGE_BASE_URL\\s*=\\s*(["'])(.*?)\\1\\s*;/);
+const storageMatch = storageSource.match(/export\s+const\s+MEDIA_STORAGE_BASE_URL\s*=\s*(["'])(.*?)\1\s*;/);
 let remoteStorageEnabled = false;
 if (!storageMatch) {
   errors.push("data/media-storage.js must export MEDIA_STORAGE_BASE_URL as a string.");

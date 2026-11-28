@@ -3,10 +3,5 @@ main = "worker.mjs"
 compatibility_date = "2026-11-28"
 workers_dev = true
 
-[previews]
-
-[previews.vars]
-ORIGIN_URL = "https://ustzyix.github.io"
-
 [vars]
 ORIGIN_URL = "https://ustzyix.github.io"

@@ -32,31 +32,10 @@ The existing CSP meta element remains in place as defense in depth and for the d
    npx wrangler deploy --config edge/wrangler.toml
    ```
 
-   To create a branch Preview instead of deploying the production Worker, run:
-
-   ```sh
-   npx wrangler preview --config edge/wrangler.toml
-   ```
-
-   The Wrangler config defines a separate Preview `ORIGIN_URL`; Worker Previews do not inherit production variables automatically.
-
 5. Authenticate Wrangler when prompted and deploy the Worker.
 6. Open the generated `workers.dev` URL. Verify the homepage, gallery images, video previews, and lightbox. This staging URL is for testing only; the production domain is not routed yet.
 
 The Worker configuration uses the fixed origin `https://ustzyix.github.io`. Do not change it to a user-controlled request hostname.
-
-## Cloudflare Workers Builds settings
-
-If this repository is connected through **Workers & Pages → Workers Builds**, configure:
-
-- **Root directory:** `edge`
-- **Build command:** leave empty (this Worker has no compile step)
-- **Deploy command:** `npx wrangler deploy`
-- **Preview builds:** enabled if branch Previews are wanted
-- **Preview command:** `npx wrangler preview`
-- **Production branch:** `main`
-
-If the root directory is left at the repository root instead, include `--config edge/wrangler.toml` in both Wrangler commands. Do not use `npx wrangler preview` as the production Deploy command: it creates a branch Preview, not a production deployment.
 
 ## 2. Connect a domain you own
 

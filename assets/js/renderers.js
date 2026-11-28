@@ -17,7 +17,7 @@ import { select } from "./lightbox.js";
 import { discoverFiles } from "./manifest.js";
 import { registerViewLifecycle } from "./view-lifecycle.js";
 import { MEDIA_MANIFEST_VERSION } from "./media-manifest.mjs";
-import { appendCacheVersion } from "./media-source.mjs";
+import { appendCacheVersion, isExternalMediaUrl } from "./media-source.mjs";
 
 /* ---------- Desktop-Only Mouse Parallax ---------- */
 
@@ -722,10 +722,16 @@ export function mountPlaylist(
 
     return {
       file,
-      src: t.src || appendCacheVersion(
-        `./${encodePath(fDir)}/${encodePath(file)}`,
-        MEDIA_MANIFEST_VERSION
-      ),
+      src: t.src
+        ? (
+            isExternalMediaUrl(t.src)
+              ? t.src
+              : appendCacheVersion(t.src, MEDIA_MANIFEST_VERSION)
+          )
+        : appendCacheVersion(
+            `./${encodePath(fDir)}/${encodePath(file)}`,
+            MEDIA_MANIFEST_VERSION
+          ),
       title: t.title || capOf(file),
       artist: t.artist || proj.title || "ustzyix",
       cover: t.cover

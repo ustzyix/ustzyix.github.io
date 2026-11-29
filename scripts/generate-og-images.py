@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import re
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
-REGISTRY = ROOT / "data/projects.js"
+REGISTRY = ROOT / "data/projects.json"
 SIZE = (1200, 630)
 QUALITY = 88
 
@@ -32,8 +33,30 @@ def project_assets_from_source(source: str) -> list[tuple[str, str, str]]:
 
 
 def project_assets() -> list[tuple[str, str, str]]:
-    source = REGISTRY.read_text(encoding="utf-8")
-    return project_assets_from_source(source)
+    registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    projects = registry.get("projects") if isinstance(registry, dict) else None
+    if not isinstance(projects, list) or not projects:
+        raise RuntimeError("data/projects.json must contain a non-empty projects array.")
+    assets = []
+    seen = set()
+    for project in projects:
+        if not isinstance(project, dict):
+            raise RuntimeError("Each project registry entry must be an object.")
+        project_id = project.get("id")
+        share = project.get("share")
+        if not isinstance(project_id, str) or not re.fullmatch(r"[a-z0-9-]+", project_id):
+            raise RuntimeError("A project has an invalid id.")
+        if project_id in seen:
+            raise RuntimeError(f"Duplicate project id: {project_id}")
+        seen.add(project_id)
+        if not isinstance(share, dict):
+            raise RuntimeError(f"{project_id}: share metadata is missing.")
+        output = share.get("image")
+        source = share.get("imageSource")
+        if not isinstance(output, str) or not isinstance(source, str):
+            raise RuntimeError(f"{project_id}: share image/imageSource metadata is missing.")
+        assets.append((project_id, output, source))
+    return assets
 
 
 def safe_repo_path(value: str) -> Path:

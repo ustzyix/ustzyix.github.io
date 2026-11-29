@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ustzyix.github.io/schemas/gallery-detail.schema.json",
+  "title": "ustzyix Gallery Detail Data",
+  "description": "Compatibility schema for data/<project-id>.json consumed through the existing .js entry point and loader.js.",
+  "type": "object",
+  "required": ["folder", "photos"],
+  "properties": {
+    "folder": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+    "discover": { "type": "boolean" },
+    "thumbFolder": { "type": ["string", "boolean", "null"] },
+    "thumbs": { "type": ["string", "boolean", "null"] },
+    "thumbExt": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string", "minLength": 1 }, "maxItems": 16 },
+        { "type": "null" }
+      ]
+    },
+    "videoThumbs": { "type": "boolean" },
+    "photos": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "oneOf": [
+          { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[^/\\\\]+$" },
+          {
+            "type": "object",
+            "anyOf": [
+              { "required": ["file"] },
+              { "required": ["src"] }
+            ],
+            "properties": {
+              "file": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[^/\\\\]+$" },
+              "src": { "type": "string", "minLength": 1, "maxLength": 1000 },
+              "type": { "type": "string", "enum": ["image", "video", "audio"] },
+              "title": { "type": "string", "maxLength": 200 },
+              "sub": { "type": "string", "maxLength": 240 },
+              "ratio": { "type": "number", "minimum": 0.000001, "maximum": 4 },
+              "app": { "type": "string", "maxLength": 200 },
+              "preview": { "type": "string", "maxLength": 1000 },
+              "previewSrc": { "type": "string", "maxLength": 1000 },
+              "poster": { "type": "string", "maxLength": 1000 },
+              "thumb": { "type": "string", "maxLength": 1000 },
+              "auto": { "type": "boolean" },
+              "exif": {
+                "type": "object",
+                "properties": {
+                  "camera": { "type": "string", "maxLength": 200 },
+                  "captured": { "type": "string", "maxLength": 200 },
+                  "aperture": { "type": "string", "maxLength": 200 },
+                  "shutter": { "type": "string", "maxLength": 200 },
+                  "focal": { "type": "string", "maxLength": 200 },
+                  "iso": { "type": "string", "maxLength": 200 },
+                  "app": { "type": "string", "maxLength": 200 },
+                  "resolution": { "type": "string", "maxLength": 200 }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          }
+        ]
+      }
+    }
+  },
+  "additionalProperties": true
+}

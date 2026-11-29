@@ -1,3 +1,4 @@
+const API_ORIGIN = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev";
 const form = document.querySelector("#auth-form");
 const tokenInput = document.querySelector("#token");
 const status = document.querySelector("#status");
@@ -15,7 +16,7 @@ form.addEventListener("submit", async (event) => {
   report.replaceChildren();
   status.textContent = "Loading aggregate report…";
   try {
-    const response = await fetch("/__telemetry/v1/summary", {
+    const response = await fetch(`${API_ORIGIN}/__telemetry/v1/summary`, {
       headers: { Authorization: `Bearer ${tokenInput.value}` },
       credentials: "omit",
       cache: "no-store"

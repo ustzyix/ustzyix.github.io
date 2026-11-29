@@ -1,4 +1,5 @@
 /* Strict allowlist validation for the site's meta-delivered CSP. */
+const WORKER_API_ORIGIN = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev";
 const BASE_ALLOWED_DIRECTIVES = Object.freeze({
   "default-src": ["'self'"],
   "script-src": ["'self'"],
@@ -8,7 +9,7 @@ const BASE_ALLOWED_DIRECTIVES = Object.freeze({
   "img-src": ["'self'", "data:", "blob:", "https://*.r2.dev"],
   "media-src": ["'self'", "blob:", "https://*.r2.dev"],
   "frame-src": ["'self'"],
-  "connect-src": ["'self'"],
+  "connect-src": ["'self'", WORKER_API_ORIGIN],
   "object-src": ["'none'"],
   "base-uri": ["'self'"],
   "form-action": ["'self'"]

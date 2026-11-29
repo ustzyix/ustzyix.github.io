@@ -82,6 +82,8 @@ jobs:
         run: node scripts/validate-media-lifecycle.mjs
 
   prepare-media:
+    outputs:
+      cache_key: ${{ steps.plan.outputs.cache_key }}
     needs: [resolve-source, validate-source]
     runs-on: ubuntu-24.04
     permissions:
@@ -154,6 +156,11 @@ jobs:
           path: .
       - name: Verify input artifact integrity
         run: node scripts/artifact-manifest.mjs verify .ci-media-input-manifest.json .media-input media-plan.json
+      - name: Restore locked Original files into the generation workspace
+        run: |
+          set -euo pipefail
+          mkdir -p videos
+          cp .media-input/originals/* videos/
       - name: Verify Source Commit Lock
         env:
           GITHUB_SHA: ${{ needs.resolve-source.outputs.source_sha }}

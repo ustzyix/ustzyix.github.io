@@ -138,23 +138,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh workflow run media-lifecycle.yml \
+          dispatch_output="$(gh workflow run media-lifecycle.yml \
             --ref "$GITHUB_REF_NAME" \
             -f force_rebuild=false \
-            -f verify_published_assets=true
-          gate_run=""
-          for attempt in $(seq 1 30); do
-            gate_run="$(gh run list --workflow media-lifecycle.yml --branch "$GITHUB_REF_NAME" \
-              --event workflow_dispatch --limit 10 \
-              --json databaseId,headSha,status | \
-              jq -r --arg sha "$CANDIDATE_SHA" '[.[] | select(.headSha == $sha)][0].databaseId // empty')"
-            [[ -n "$gate_run" ]] && break
-            sleep 5
-          done
-          [[ -n "$gate_run" ]] || { echo "::error::Could not locate dispatched Publishing Gate run."; exit 1; }
-          echo "Dispatched Publishing Gate run: $gate_run"
-          echo "gate_run_id=$gate_run" >> "$GITHUB_OUTPUT"
-          gh run watch "$gate_run" --exit-status
+            -f verify_published_assets=true)"
+          printf '%s\n' "$dispatch_output"
+          gate_run="$(grep -oE 'https://github\.com/[^[:space:]]+/actions/runs/[0-9]+' <<< "$dispatch_output" | tail -n 1 | grep -oE '[0-9]+
+      - name: Report preparation boundary
+        if: always()
+        run: |
+          echo "Only attested Preview objects were eligible for R2 publication."
+          echo "Only generated Poster files were committed to this candidate branch."
+          echo "No Original R2 object was uploaded, replaced, or deleted."
+          echo "No main branch merge or Production deployment was performed."
+ || true)"
+          [[ "$gate_run" =~ ^[0-9]+$ ]] || {
+            echo "::error::GitHub CLI did not return the dispatched Publishing Gate run URL; refusing to guess from older runs."
+            exit 1
+          }
+          gate_json="$(gh run view "$gate_run" --repo "$GITHUB_REPOSITORY" --json workflowName,headBranch,headSha,event)"
+          [[ "$(jq -r '.workflowName' <<< "$gate_json")" == "Media Lifecycle Orchestrator" ]] || {
+            echo "::error::Dispatched run is not Media Lifecycle Orchestrator."
+            exit 1
+          }
+          [[ "$(jq -r '.headBranch' <<< "$gate_json")" == "$GITHUB_REF_NAME" ]] || {
+            echo "::error::Dispatched Publishing Gate branch mismatch."
+            exit 1
+          }
+          [[ "$(jq -r '.headSha' <<< "$gate_json")" == "$CANDIDATE_SHA" ]] || {
+            echo "::error::Dispatched Publishing Gate SHA does not match the prepared candidate."
+            exit 1
+          }
+          [[ "$(jq -r '.event' <<< "$gate_json")" == "workflow_dispatch" ]] || {
+            echo "::error::Dispatched run was not triggered by workflow_dispatch."
+            exit 1
+          }
+          echo "Watching exact dispatched Publishing Gate run: $gate_run ($CANDIDATE_SHA)"
+          gh run watch "$gate_run" --repo "$GITHUB_REPOSITORY" --exit-status
 
       - name: Report preparation boundary
         if: always()

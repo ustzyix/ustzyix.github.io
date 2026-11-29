@@ -7,6 +7,7 @@ Phase 3 adds authenticated inventory and additive image uploads to the dedicated
 - Dashboard: `/admin/`
 - Inventory API: `GET /api/media/images`
 - Upload API: `POST /api/media/images`
+- Delete API: `DELETE /api/media/images?key=<object-key>` (CMS-owned objects only)
 - R2 binding: `MEDIA_BUCKET`
 - Object prefix: `images/`
 - Public origin: `https://pub-136d21b0407849eb8991fe8b9088aebe.r2.dev/`
@@ -15,7 +16,7 @@ The CMS Worker remains separate from the existing `ustzyix-github-io` telemetry 
 
 ## Image inventory
 
-The authenticated inventory endpoint lists R2 objects under `images/` in pages of up to 100. It returns only image key, display name, size, upload timestamp, and public URL. It does not expose object bodies or custom metadata beyond the display name.
+The authenticated inventory endpoint lists R2 objects under `images/` in pages of up to 100. It returns only image key, display name, size, upload timestamp, public URL, and a boolean indicating whether the object is eligible for CMS deletion. It does not expose object bodies or raw custom metadata.
 
 ## Upload policy
 
@@ -29,9 +30,18 @@ The authenticated inventory endpoint lists R2 objects under `images/` in pages o
 - The API requires the signed single-account session, exact Worker Origin, and `X-CMS-Request: 1`.
 - The Worker uses the R2 binding; no S3 credentials or R2 secrets are placed in browser code.
 
-## Non-destructive boundary
+## Delete policy (Phase 3.2)
 
-Uploads are additive. Phase 3 does not provide an object overwrite, delete, rename, or move operation. There is no endpoint for deleting R2 objects. Existing files are not modified.
+Deletion is restricted to objects created by Content Studio. The Worker requires all of the following before calling R2 `delete()`:
+
+- An authenticated session for the allowlisted GitHub account.
+- Exact `Origin` match with `CMS_WORKER_ORIGIN` and `X-CMS-Request: 1`.
+- An object key matching the CMS-generated UUID naming convention under `images/`.
+- Existing R2 object metadata with `source=content-studio` and `uploadedBy` matching the authenticated account.
+
+The Gallery shows a Delete button only when the inventory metadata meets these checks. The user must confirm in the browser before the DELETE request. Existing images, imported images, and objects without matching ownership metadata remain protected. The Worker never accepts an arbitrary bucket key for deletion.
+
+Deletion is permanent from this dashboard. The UI reloads the inventory after success. This phase does not rename, move, overwrite, or scan website content references; do not delete an image if its public URL is used by published content.
 
 An uploaded image is stored in R2 but is not automatically added to a public project or media manifest. Website publication and project metadata changes remain a separate GitHub Pull Request workflow planned for Phase 5. Existing thumbnail generation remains in the repository workflow and is not invoked by the CMS upload endpoint.
 
@@ -57,10 +67,10 @@ The CMS Worker tests cover:
 - exact-origin upload checks;
 - additive unique object creation and metadata;
 - missing R2 binding behavior;
-- absence of a delete operation.
+- deletion origin checks, CMS-generated key validation, ownership metadata checks, and protection of unmanaged objects.
 
-The dashboard tests verify the upload controls, inventory UI, and absence of deletion controls.
+The dashboard tests verify the upload controls, inventory UI, explicit delete confirmation, and same-origin DELETE request.
 
 ## Deployment boundary
 
-This phase is prepared on a feature branch and Draft Pull Request. It does not merge the PR, deploy the Worker, upload a test image, change an R2 object, delete data, or publish a new website entry. After review and merge authorization, deploy the CMS Worker separately and perform an explicitly approved upload test using a new, non-production test image. Keep the existing Telemetry Worker untouched.
+This phase is prepared on a feature branch and Draft Pull Request. It does not deploy the Worker, upload a test image, change or delete any R2 object, or publish a new website entry. After review and merge authorization, deploy the CMS Worker separately and perform an explicitly approved upload test using a new, non-production test image. Keep the existing Telemetry Worker untouched.

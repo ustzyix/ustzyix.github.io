@@ -39,15 +39,21 @@ export async function verifyR2Media({ plan, outputs, config, runner = defaultRun
     throw new TypeError("Media Plan and Preview Manifest must contain item arrays.");
   }
   const outputById = new Map(outputs.items.map(item => [item.id, item]));
-  if (outputById.size !== plan.items.length) throw new Error("Preview Manifest item count does not match Media Plan.");
+  if (outputs.items.length !== plan.items.length || outputById.size !== plan.items.length) throw new Error("Preview Manifest item count or identities do not match Media Plan.");
+  if (outputs.sourceCommit !== plan.source.commit || outputs.pipelineVersion !== plan.pipeline.version) {
+    throw new Error("Preview Manifest source commit or pipeline version differs from Media Plan.");
+  }
   const verified = [];
   const temp = await mkdtemp(path.join(tempRoot, "media-publishing-r2-"));
   try {
     for (const item of plan.items) {
       const output = outputById.get(item.id);
       if (!output) throw new Error("Preview Manifest is missing " + item.id);
+      if (!item.r2Integrity || item.r2Integrity.sha256 !== item.originalSha256 || !Number.isSafeInteger(item.r2Integrity.contentLength)) {
+        throw new Error("R2 Original integrity evidence is missing or inconsistent in Media Plan: " + item.id);
+      }
       const expected = [
-        { key: item.originalKey, sha256: item.originalSha256, size: item.r2Integrity?.contentLength, type: getR2ContentType(item.originalKey) },
+        { key: item.originalKey, sha256: item.originalSha256, size: item.r2Integrity.contentLength, type: getR2ContentType(item.originalKey) },
         { key: item.previewKey, sha256: output.previewSha256, size: output.previewSize, type: "video/mp4" }
       ];
       for (const object of expected) {
@@ -182,6 +188,12 @@ export async function validateRuntimeReferences({ root = process.cwd(), plan }) 
       }
       const expectedPoster = "videos/posters/" + stem + ".webp";
       const actualPoster = posterOf(entry, filename);
+      const planItem = (plan?.items || []).find(candidate => path.basename(candidate.originalKey || "") === filename);
+      if (!planItem || planItem.originalKey !== "videos/" + filename ||
+          planItem.previewKey !== "videos/preview/" + stem + ".preview.mp4" ||
+          planItem.posterPath !== expectedPoster) {
+        errors.push(project.id + ".photos[" + index + "] Media Plan paths do not match Runtime conventions.");
+      }
       if (actualPoster !== expectedPoster) {
         errors.push(project.id + ".photos[" + index + "] Poster reference differs from generated Git Poster convention.");
       }

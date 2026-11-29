@@ -47,7 +47,7 @@ test("CMS documentation records the single-account boundary and no-write scope",
 });
 
 
-test("Media Library exposes the authenticated R2 image manager without delete controls", () => {
+test("Media Library exposes authenticated image upload and guarded delete controls", () => {
   assert.match(html, /id="r2-image-grid"/);
   assert.match(html, /id="r2-image-search"/);
   assert.match(script, /r2-image-search/);
@@ -65,5 +65,5 @@ test("Media Library exposes the authenticated R2 image manager without delete co
   assert.match(script, /X-CMS-Request/);
   assert.match(script, /state\\.r2Cursor = null/);
   assert.match(phase3Docs, /10 MB/);
-  assert.match(phase3Docs, /deleting R2 objects/);
+  assert.match(phase3Docs, /Delete policy \(Phase 3\.2\)/);
 });

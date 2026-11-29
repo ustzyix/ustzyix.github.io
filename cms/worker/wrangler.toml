@@ -4,9 +4,12 @@ compatibility_date = "2026-11-29"
 workers_dev = true
 
 [vars]
+CMS_ALLOWED_GITHUB_LOGIN = "ustzyix"
+CMS_ALLOWED_GITHUB_USER_ID = "85784562"
+CMS_GITHUB_CLIENT_ID = "Ov23licvK4EViEvwWPxT"
+CMS_R2_PUBLIC_ORIGIN = "https://pub-136d21b0407849eb8991fe8b9088aebe.r2.dev"
 CMS_SITE_ORIGIN = "https://ustzyix.github.io"
 CMS_WORKER_ORIGIN = "https://ustzyix-content-studio.nearzaaaaaa007.workers.dev"
-CMS_R2_PUBLIC_ORIGIN = "https://pub-136d21b0407849eb8991fe8b9088aebe.r2.dev"
 
 [assets]
 directory = "../../.github/cms/public"

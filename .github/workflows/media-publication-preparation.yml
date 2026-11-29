@@ -1,0 +1,156 @@
+name: Media Publication Preparation
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: 'Successful Media Lifecycle Orchestrator run containing the attested bundle'
+        required: true
+        type: string
+        default: '46283468031'
+
+permissions:
+  contents: write
+  actions: write
+  attestations: read
+
+concurrency:
+  group: media-publication-preparation-${{ github.repository }}-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-verify:
+    if: github.ref == 'refs/heads/phase-3d/publishing-gate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Validate selected artifact run
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Artifact run ID must be numeric."; exit 1; }
+          run_json="$(gh run view "$ARTIFACT_RUN_ID" --json workflowName,headBranch,headSha,conclusion)"
+          workflow_name="$(jq -r '.workflowName' <<< "$run_json")"
+          source_branch="$(jq -r '.headBranch' <<< "$run_json")"
+          conclusion="$(jq -r '.conclusion' <<< "$run_json")"
+          source_sha="$(jq -r '.headSha' <<< "$run_json")"
+          [[ "$workflow_name" == "Media Lifecycle Orchestrator" ]] || { echo "::error::Selected run is not Media Lifecycle Orchestrator."; exit 1; }
+          [[ "$source_branch" == "$GITHUB_REF_NAME" ]] || { echo "::error::Artifact run branch differs from candidate branch."; exit 1; }
+          [[ "$conclusion" == "success" ]] || { echo "::error::Artifact run did not succeed."; exit 1; }
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "Verified artifact run $ARTIFACT_RUN_ID from $source_branch ($source_sha)."
+
+      - name: Checkout candidate branch
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Download attested media lifecycle bundle
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: media-lifecycle-bundle
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: .
+
+      - name: Verify artifact attestation and file hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh attestation verify .ci-media-lifecycle-manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/media-lifecycle.yml" \
+            --deny-self-hosted-runners
+          node scripts/artifact-manifest.mjs verify .ci-media-lifecycle-manifest.json .media-lifecycle-bundle
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+          const plan = JSON.parse(await readFile('.media-lifecycle-bundle/media-plan.json', 'utf8'));
+          const provenance = JSON.parse(await readFile('.media-lifecycle-bundle/provenance.json', 'utf8'));
+          if (plan.source.commit !== process.env.SOURCE_SHA) throw new Error('Artifact Media Plan source commit differs from selected run.');
+          if (provenance.sourceCommit !== process.env.SOURCE_SHA || provenance.source.commit !== process.env.SOURCE_SHA) {
+            throw new Error('Artifact provenance source commit mismatch.');
+          }
+          if (plan.source.repository !== process.env.GITHUB_REPOSITORY) throw new Error('Artifact repository mismatch.');
+          console.log('Artifact attestation, integrity manifest, and source provenance verified.');
+          NODE
+          git cat-file -e "${SOURCE_SHA}^{commit}"
+          git merge-base --is-ancestor "$SOURCE_SHA" "HEAD" || {
+            echo "::error::Artifact source commit is not an ancestor of the current candidate branch."
+            exit 1
+          }
+
+      - name: Stage verified Posters in candidate Git tree
+        run: node scripts/media-publication-preparation.mjs stage-posters .media-lifecycle-bundle
+
+      - name: Commit Posters to candidate branch
+        id: poster
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- videos/posters
+          staged="$(git diff --cached --name-only)"
+          if [[ -n "$staged" ]]; then
+            while IFS= read -r file; do
+              [[ "$file" == videos/posters/*.webp ]] || {
+                echo "::error::Unexpected staged path: $file"
+                exit 1
+              }
+            done <<< "$staged"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Prepare verified media Posters for candidate publication"
+          else
+            echo "All candidate Posters already match the attested artifact."
+          fi
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          echo "candidate_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload only verified Preview objects to R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: node scripts/media-publication-preparation.mjs upload-previews .media-lifecycle-bundle
+
+      - name: Dispatch read-only Publishing Gate for updated candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ steps.poster.outputs.candidate_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run media-lifecycle.yml \
+            --ref "$GITHUB_REF_NAME" \
+            -f force_rebuild=false \
+            -f verify_published_assets=true
+          gate_run=""
+          for attempt in $(seq 1 30); do
+            gate_run="$(gh run list --workflow media-lifecycle.yml --branch "$GITHUB_REF_NAME" \
+              --event workflow_dispatch --limit 10 \
+              --json databaseId,headSha,status --jq \
+              '[.[] | select(.headSha == env.CANDIDATE_SHA)] | .[0].databaseId // empty')"
+            [[ -n "$gate_run" ]] && break
+            sleep 5
+          done
+          [[ -n "$gate_run" ]] || { echo "::error::Could not locate dispatched Publishing Gate run."; exit 1; }
+          echo "Dispatched Publishing Gate run: $gate_run"
+          echo "gate_run_id=$gate_run" >> "$GITHUB_OUTPUT"
+          gh run watch "$gate_run" --exit-status
+
+      - name: Report preparation boundary
+        if: always()
+        run: |
+          echo "Only attested Preview objects were eligible for R2 publication."
+          echo "Only generated Poster files were committed to this candidate branch."
+          echo "No Original R2 object was uploaded, replaced, or deleted."
+          echo "No main branch merge or Production deployment was performed."

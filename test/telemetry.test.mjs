@@ -48,3 +48,16 @@ test("summary endpoint requires a bearer token", async () => {
   const response = await handleTelemetryRequest(new Request("https://gallery.example/__telemetry/v1/summary"), env());
   assert.equal(response.status, 401);
 });
+test("collector enforces the request-size limit and rejects rate-limited batches", async () => {
+  const tooLarge = await handleTelemetryRequest(new Request("https://gallery.example/__telemetry/v1/events", {
+    method: "POST",
+    body: JSON.stringify({ events: [], padding: "x".repeat(9000) })
+  }), env());
+  assert.equal(tooLarge.status, 413);
+
+  const limited = await handleTelemetryRequest(new Request("https://gallery.example/__telemetry/v1/events", {
+    method: "POST",
+    body: JSON.stringify({ events: [{ type: "runtime_error", projectId: "archive-01", metric: "", value: 0 }] })
+  }), env({ RATE_LIMITER: { async limit() { return { success: false }; } } }));
+  assert.equal(limited.status, 429);
+});

@@ -127,7 +127,8 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
     const head = git(root, ["rev-parse", "HEAD"]), tree = git(root, ["rev-parse", "HEAD^{tree}"]);
     if (source.commit && source.commit !== head) errors.push("source.commit differs from checked-out HEAD");
     if (source.tree && source.tree !== tree) errors.push("source.tree differs from checked-out tree");
-    if (env.GITHUB_SHA && source.commit !== env.GITHUB_SHA) errors.push("source.commit differs from GITHUB_SHA");
+    const expectedSourceCommit = env.SOURCE_COMMIT || env.GITHUB_SHA;
+    if (expectedSourceCommit && source.commit !== expectedSourceCommit) errors.push("source.commit differs from expected Source Commit");
     const registryBytes = await readFile(path.join(root, "data/projects.json"));
     if (source.projectJsonSha256 && source.projectJsonSha256 !== hash(registryBytes)) errors.push("projects.json SHA-256 mismatch");
     const registry = JSON.parse(registryBytes);

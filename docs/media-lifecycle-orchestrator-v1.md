@@ -14,7 +14,7 @@ resolve-source
                            └─ artifact-ready
 ```
 
-Every downstream checkout uses the immutable `resolve-source.outputs.source_sha`. No job checks out a moving branch head.
+Every downstream checkout uses the immutable `resolve-source.outputs.source_sha`. No job checks out a moving branch head. The lock covers the registry JSON, each referenced Gallery detail JSON, and `data/thumbs.js` by SHA-256.
 
 ## Concurrency
 
@@ -26,7 +26,7 @@ Per-media key:
 
 `SHA256(originalSha256 + ":" + pipelineVersion + ":" + profile)`
 
-The aggregate cache key is derived from sorted per-media keys. A restored cache is reused only when both output files exist and the Preview passes FFmpeg decode validation. Changed source bytes, pipeline version, or profile produce a different per-media key. A forced rebuild bypasses cache restore/save.
+The aggregate cache key is derived from sorted per-media keys. The Source Lock also records and rechecks every referenced detail JSON digest. A restored cache is reused only when both output files exist and the Preview passes FFmpeg decode validation. Changed source bytes, pipeline version, or profile produce a different per-media key. A forced rebuild bypasses cache restore/save.
 
 ## Artifact and provenance
 

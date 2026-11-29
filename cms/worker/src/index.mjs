@@ -418,7 +418,7 @@ async function uploadR2Image(request, env, session) {
     return json({ error: "Request origin validation failed" }, 403);
   }
   const declaredLength = request.headers.get("Content-Length");
-  if (declaredLength !== null && (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_IMAGE_BYTES)) {
+  if (declaredLength !== null && (!/^[0-9]+$/.test(declaredLength) || Number(declaredLength) > MAX_IMAGE_BYTES)) {
     return json({ error: "Image exceeds the 10 MB upload limit" }, 413);
   }
   const declaredType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();

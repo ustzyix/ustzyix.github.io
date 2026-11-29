@@ -16,6 +16,9 @@ on:
       - '.github/workflows/media-lifecycle.yml'
       - 'scripts/media-publishing-gate.mjs'
       - 'scripts/media-lifecycle-generate.mjs'
+      - 'scripts/media-publication-preparation.mjs'
+      - '.github/workflows/media-publication-preparation.yml'
+      - 'test/**'
   workflow_dispatch:
     inputs:
       force_rebuild:
@@ -87,6 +90,8 @@ jobs:
         run: node scripts/validate-content-schema.mjs
       - name: Validate JSON and Manifest before media generation
         run: node scripts/validate-media-lifecycle.mjs --pre-generation
+      - name: Test media publication preparation safety
+        run: node --test test/media-publication-preparation.test.mjs
 
   prepare-media:
     outputs:

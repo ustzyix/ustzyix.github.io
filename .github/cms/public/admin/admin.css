@@ -100,3 +100,19 @@
   .content-editor-panel { padding: 16px; }
   .content-json-editor { min-height: 280px; }
 }
+
+.content-media-picker {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #34343b;
+  border-radius: 10px;
+  background: #0c0c10;
+}
+.content-media-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.content-media-controls .content-select { flex: 1 1 280px; max-width: none; }

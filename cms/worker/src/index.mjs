@@ -375,14 +375,23 @@ function imageObjectUrl(origin, key) {
   return new URL(encodedKey, origin).toString();
 }
 
-async function listR2Images(request, env) {
+function isCmsManagedImage(object, login) {
+  const key = typeof object?.key === "string" ? object.key : "";
+  const metadata = object?.customMetadata || {};
+  return /^images\/cms-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|avif)$/i.test(key) &&
+    metadata.source === "content-studio" &&
+    typeof metadata.uploadedBy === "string" &&
+    metadata.uploadedBy.toLowerCase() === String(login || "").toLowerCase();
+}
+
+async function listR2Images(request, env, session) {
   if (!env.MEDIA_BUCKET) return json({ error: "R2 image storage is not configured" }, 503);
   const origin = imagePublicOrigin(env);
   if (!origin) return json({ error: "R2 public image origin is not configured" }, 503);
   const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
   if (cursor && cursor.length > 2048) return json({ error: "Invalid pagination cursor" }, 400);
   try {
-    const result = await env.MEDIA_BUCKET.list({ prefix: IMAGE_PREFIX, limit: 100, cursor });
+    const result = await env.MEDIA_BUCKET.list({ prefix: IMAGE_PREFIX, limit: 100, cursor, include: ["customMetadata"] });
     const items = result.objects
       .filter((object) => object.key.startsWith(IMAGE_PREFIX) && IMAGE_CONTENT_TYPES[contentTypeFromKey(object.key)])
       .map((object) => ({
@@ -390,7 +399,8 @@ async function listR2Images(request, env) {
         name: object.customMetadata?.originalName || object.key.slice(IMAGE_PREFIX.length),
         size: object.size,
         uploaded: object.uploaded ? new Date(object.uploaded).toISOString() : null,
-        url: imageObjectUrl(origin, object.key)
+        url: imageObjectUrl(origin, object.key),
+        deletable: isCmsManagedImage(object, session.login)
       }));
     return json({
       items,
@@ -468,12 +478,38 @@ async function uploadR2Image(request, env, session) {
   }
 }
 
+
+async function deleteR2Image(request, env, session) {
+  if (!env.MEDIA_BUCKET) return json({ error: "R2 image storage is not configured" }, 503);
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
+    return json({ error: "Request origin validation failed" }, 403);
+  }
+
+  const key = new URL(request.url).searchParams.get("key") || "";
+  const cmsKeyPattern = /^images\/cms-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|avif)$/i;
+  if (!cmsKeyPattern.test(key)) return json({ error: "Only CMS-managed image keys can be deleted" }, 400);
+
+  try {
+    const object = await env.MEDIA_BUCKET.head(key);
+    if (!object) return json({ error: "Image not found" }, 404);
+    if (!isCmsManagedImage({ key, customMetadata: object.customMetadata }, session.login)) {
+      return json({ error: "This image is not owned by the current CMS account" }, 403);
+    }
+    await env.MEDIA_BUCKET.delete(key);
+    return json({ deleted: true, key });
+  } catch {
+    return json({ error: "R2 image deletion failed" }, 502);
+  }
+}
+
 async function handleImageApi(request, env) {
   const session = await readSession(request, env);
   if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
-  if (request.method === "GET") return listR2Images(request, env);
+  if (request.method === "GET") return listR2Images(request, env, session);
   if (request.method === "POST") return uploadR2Image(request, env, session);
-  return textResponse("Method not allowed", 405, { Allow: "GET, POST" });
+  if (request.method === "DELETE") return deleteR2Image(request, env, session);
+  return textResponse("Method not allowed", 405, { Allow: "GET, POST, DELETE" });
 }
 
 function sessionResponse(session) {

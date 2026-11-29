@@ -96,3 +96,39 @@ test("Source Lock verifies commit, tree, registry, Manifest, and each Gallery de
     assert.ok(invalid.errors.some(value => value.includes("videos-01.json SHA-256 mismatch")));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("Media Plan requires and binds read-only R2 integrity evidence when enabled", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "media-plan-r2-integrity-"));
+  try {
+    await mkdir(path.join(root, "data"), { recursive: true });
+    await mkdir(path.join(root, "videos"), { recursive: true });
+    const registry = JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] });
+    const detail = JSON.stringify({ folder: "videos", photos: [{ file: "clip.mp4" }] });
+    const manifest = 'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\\n';
+    const bytes = Buffer.from("read-only R2 Original bytes");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    await writeFile(path.join(root, "data/projects.json"), registry);
+    await writeFile(path.join(root, "data/videos-01.json"), detail);
+    await writeFile(path.join(root, "data/thumbs.js"), manifest);
+    await writeFile(path.join(root, "videos/clip.mp4"), bytes);
+    await writeFile(path.join(root, ".r2-source-integrity.json"), JSON.stringify({
+      schemaVersion: 1,
+      objects: [{
+        key: "videos/clip.mp4", contentLength: bytes.length, sha256: digest,
+        remoteSha256: null, verification: "downloaded-bytes-sha256"
+      }]
+    }));
+    const env = {
+      SOURCE_COMMIT: "a".repeat(40), SOURCE_TREE: "b".repeat(40),
+      GITHUB_REPOSITORY: "owner/repo", GITHUB_RUN_ID: "13", GITHUB_RUN_ATTEMPT: "1",
+      REQUIRE_R2_SOURCE_INTEGRITY: "1"
+    };
+    const result = await createMediaPlan({ root, env });
+    assert.equal(result.plan.items[0].originalSha256, digest);
+    assert.equal(result.plan.items[0].r2Integrity.sha256, digest);
+    assert.equal(result.plan.items[0].r2Integrity.verification, "downloaded-bytes-sha256");
+    assert.match(result.plan.source.r2IntegrityManifestSha256, /^[a-f0-9]{64}$/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

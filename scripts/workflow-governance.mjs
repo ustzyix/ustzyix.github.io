@@ -1,6 +1,13 @@
 export function validateWorkflowGovernance(name, content) {
   const errors = [];
 
+  for (const [index, line] of content.split(/\r?\n/).entries()) {
+    const inlineRun = line.match(/^\s*run:\s+(.+)$/);
+    if (inlineRun && inlineRun[1].includes("--only-binary=:all:")) {
+      errors.push(`line ${index + 1}: commands containing --only-binary=:all: must use a YAML block scalar (run: |).`);
+    }
+  }
+
   if (!/^permissions:\s*(?:\{\}\s*)?$/m.test(content)
       && !/^permissions:\s*\n/m.test(content)) {
     errors.push("workflow must declare an explicit top-level permissions policy.");

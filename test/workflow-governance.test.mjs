@@ -62,3 +62,33 @@ jobs:
   assert.ok(validateWorkflowGovernance("video-preview.yml", workflow)
     .some((error) => error.includes("gated to refs/heads/main")));
 });
+
+test("rejects inline run commands containing the YAML-sensitive pip option", () => {
+  const workflow = `permissions: {}
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    steps:
+      - name: Install dependency
+        run: python -m pip install --only-binary=:all: --no-deps -r requirements.txt
+`;
+  assert.ok(validateWorkflowGovernance("other.yml", workflow)
+    .some((error) => error.includes("YAML block scalar")));
+});
+
+test("accepts the YAML-sensitive pip option in a block scalar", () => {
+  const workflow = `permissions: {}
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    steps:
+      - name: Install dependency
+        run: |
+          python -m pip install --only-binary=:all: --no-deps -r requirements.txt
+`;
+  assert.deepEqual(validateWorkflowGovernance("other.yml", workflow), []);
+});

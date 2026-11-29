@@ -519,7 +519,14 @@ test("R2 video upload streams a signature-checked MP4 without overwriting", asyn
 
 test("R2 video upload rejects a filename collision instead of overwriting", async () => {
   const bucket = makeVideoBucket();
-  bucket.put = async () => null;
+  bucket.put = async (_key, body) => {
+    const reader = body.getReader();
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+    }
+    return null;
+  };
   const response = await worker.fetch(
     new Request(workerOrigin + "/api/media/videos", {
       method: "POST",

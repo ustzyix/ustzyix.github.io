@@ -17,14 +17,14 @@ class ProjectAssetsParsingTests(unittest.TestCase):
             id: "archive-01",
             share: {
               image: "/og/archive-01.jpg",
-              imageSource: "/thumbs/archive.webp"
+              imageSource: "/thumbs/IMG_5755 (2).webp"
             }
           }]
         };
         '''
         self.assertEqual(
             MODULE.project_assets_from_source(source),
-            [("archive-01", "/og/archive-01.jpg", "/thumbs/archive.webp")],
+            [("archive-01", "/og/archive-01.jpg", "/thumbs/IMG_5755 (2).webp")],
         )
 
     def test_json_quoted_keys_from_content_studio(self):
@@ -35,7 +35,7 @@ class ProjectAssetsParsingTests(unittest.TestCase):
               "id": "archive-01",
               "share": {
                 "image": "/og/archive-01.jpg",
-                "imageSource": "/thumbs/archive.webp"
+                "imageSource": "/thumbs/IMG_5755 (2).webp"
               }
             },
             {
@@ -51,7 +51,7 @@ class ProjectAssetsParsingTests(unittest.TestCase):
         self.assertEqual(
             MODULE.project_assets_from_source(source),
             [
-                ("archive-01", "/og/archive-01.jpg", "/thumbs/archive.webp"),
+                ("archive-01", "/og/archive-01.jpg", "/thumbs/IMG_5755 (2).webp"),
                 ("videos-01", "/og/videos-01.jpg", "/videos/posters/008.END_1.webp"),
             ],
         )

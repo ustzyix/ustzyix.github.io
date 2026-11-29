@@ -18,10 +18,10 @@ function validateProject(project) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(project.id)) {
     throw new Error(`Invalid project id: ${project.id}`);
   }
-  if (!project.title || !project.share?.description || !project.share?.image || !project.share?.imageAlt) {
+  if (!project.title || !project.share?.description || !project.share?.image || !project.share?.imageSource || !project.share?.imageAlt) {
     throw new Error(`Project ${project.id} is missing required share metadata.`);
   }
-  if (!project.share.image.startsWith("/") || project.share.image.startsWith("//")) {
+  if (!project.share.image.startsWith("/") || project.share.image.startsWith("//") || !project.share.image.startsWith("/og/") || !project.share.image.endsWith(".jpg")) {
     throw new Error(`Project ${project.id} share.image must be a root-relative local path.`);
   }
 }
@@ -50,7 +50,7 @@ export function renderStub(project) {
 <meta property="og:url" content="${e(url)}"/>
 <meta property="og:image" content="${e(image)}"/>
 <meta property="og:image:alt" content="${e(project.share.imageAlt)}"/>
-<meta property="og:image:type" content="${image.toLowerCase().endsWith(".webp") ? "image/webp" : "image/jpeg"}"/>
+<meta property="og:image:type" content="image/jpeg"/>\n<meta property="og:image:width" content="1200"/>\n<meta property="og:image:height" content="630"/>
 <meta name="twitter:card" content="summary_large_image"/>
 <meta name="twitter:title" content="${e(title)}"/>
 <meta name="twitter:description" content="${e(description)}"/>

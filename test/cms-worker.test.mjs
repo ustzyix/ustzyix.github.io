@@ -226,7 +226,7 @@ test("R2 image upload is authenticated, origin-checked, content-sniffed, and add
   assert.equal(response.status, 201);
   const result = await response.json();
   assert.equal(result.uploaded, true);
-  assert.match(result.item.key, /^images\/cms-[0-9a-f-]+\.png$/);
+  assert.equal(result.item.key, "images/new image.png");
   assert.equal(result.item.name, "new image.png");
   assert.equal(result.item.size, pngBytes.byteLength);
   assert.equal(bucket.writes.length, 1);

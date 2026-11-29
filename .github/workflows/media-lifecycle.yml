@@ -159,10 +159,10 @@ jobs:
           cp .media-input/originals/* videos/
       - name: Verify Source Commit Lock
         env:
-          GITHUB_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+          SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
           REQUIRE_MEDIA_SOURCE_LOCK: '1'
           REQUIRE_R2_SOURCE_INTEGRITY: '1'
-        run: node scripts/validate-media-lifecycle.mjs
+        run: node scripts/validate-media-lifecycle.mjs --pre-generation
       - name: Restore idempotent media cache
         if: ${{ !inputs.force_rebuild }}
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3

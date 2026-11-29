@@ -112,7 +112,17 @@ function makeR2Bucket() {
     async put(key, body, options) {
       writes.push({ key, body, options });
       return { key, size: body.byteLength, uploaded: new Date("2026-11-29T01:00:00.000Z") };
-    }
+    },
+    async head(key) {
+      if (key === "images/cms-123e4567-e89b-12d3-a456-426614174000.png") {
+        return { customMetadata: { source: "content-studio", uploadedBy: "ustzyix" } };
+      }
+      if (key === "images/cms-123e4567-e89b-12d3-a456-426614174001.png") {
+        return { customMetadata: { source: "legacy-import", uploadedBy: "ustzyix" } };
+      }
+      return null;
+    },
+    async delete(key) { this.deleted = (this.deleted || []).concat(key); }
   };
 }
 
@@ -157,6 +167,7 @@ test("authenticated R2 image inventory returns only image metadata and public UR
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].key, "images/existing.jpg");
   assert.equal(result.items[0].url, publicR2Origin + "/images/existing.jpg");
+  assert.equal(result.items[0].deletable, false);
   assert.equal(result.hasMore, false);
 });
 
@@ -220,6 +231,53 @@ test("R2 image upload rejects cross-origin, unsupported, and mismatched payloads
   );
   assert.equal(mismatch.status, 415);
   assert.equal(bucket.writes.length, 0);
+});
+
+test("R2 deletion requires same-origin request and deletes only CMS-owned objects", async () => {
+  const bucket = makeR2Bucket();
+  const cookie = await sessionCookie();
+  const key = "images/cms-123e4567-e89b-12d3-a456-426614174000.png";
+
+  const missingOrigin = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent(key), {
+      method: "DELETE",
+      headers: { Cookie: cookie, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(missingOrigin.status, 403);
+  assert.equal((bucket.deleted || []).length, 0);
+
+  const unmanaged = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent("images/cms-123e4567-e89b-12d3-a456-426614174001.png"), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(unmanaged.status, 403);
+  assert.equal((bucket.deleted || []).length, 0);
+
+  const invalidKey = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent("images/old-project.png"), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(invalidKey.status, 400);
+  assert.equal((bucket.deleted || []).length, 0);
+
+  const deleted = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent(key), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { deleted: true, key });
+  assert.deepEqual(bucket.deleted, [key]);
 });
 
 test("R2 image API does not expose deletion and requires a valid R2 binding", async () => {

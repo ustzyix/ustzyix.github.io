@@ -15,17 +15,25 @@ SIZE = (1200, 630)
 QUALITY = 88
 
 
-def project_assets() -> list[tuple[str, str, str]]:
-    source = REGISTRY.read_text(encoding="utf-8")
+def project_assets_from_source(source: str) -> list[tuple[str, str, str]]:
+    """Extract OG metadata from both JS object keys and JSON-quoted keys."""
+    key = lambda name: rf'(?:{name}|"{name}"|\'{name}\')'
     pattern = re.compile(
-        r'id:\s*"([a-z0-9-]+)"[\s\S]*?share:\s*\{[\s\S]*?'
-        r'image:\s*"([^"]+)"[\s\S]*?imageSource:\s*"([^"]+)"',
+        rf'{key("id")}\s*:\s*"([a-z0-9-]+)"[\s\S]*?'
+        rf'{key("share")}\s*:\s*\{{[\s\S]*?'
+        rf'{key("image")}\s*:\s*"([^"]+)"[\s\S]*?'
+        rf'{key("imageSource")}\s*:\s*"([^"]+)"',
         re.MULTILINE,
     )
     items = pattern.findall(source)
     if not items:
         raise RuntimeError("No project share image/imageSource entries found.")
     return [(project_id, output, origin) for project_id, output, origin in items]
+
+
+def project_assets() -> list[tuple[str, str, str]]:
+    source = REGISTRY.read_text(encoding="utf-8")
+    return project_assets_from_source(source)
 
 
 def safe_repo_path(value: str) -> Path:
@@ -49,7 +57,8 @@ def main() -> None:
     parser.add_argument("--check", action="store_true", help="fail if generated files are missing or stale")
     args = parser.parse_args()
     failures = []
-    for project_id, output_rel, source_rel in project_assets():
+    assets = project_assets()
+    for project_id, output_rel, source_rel in assets:
         if not output_rel.startswith("/og/") or not output_rel.lower().endswith(".jpg"):
             raise RuntimeError(f"{project_id}: OG output must be a root-relative /og/*.jpg path")
         source_path = safe_repo_path(source_rel)
@@ -71,7 +80,7 @@ def main() -> None:
     if failures:
         raise SystemExit("\n".join(failures))
     if args.check:
-        print(f"OG image validation passed ({len(project_assets())} image(s), 1200x630 JPEG).")
+        print(f"OG image validation passed ({len(assets)} image(s), 1200x630 JPEG).")
 
 
 if __name__ == "__main__":

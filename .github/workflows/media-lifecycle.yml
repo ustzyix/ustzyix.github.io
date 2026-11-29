@@ -1,0 +1,280 @@
+name: Media Lifecycle Orchestrator
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/media-lifecycle.yml'
+      - 'data/projects.json'
+      - 'data/videos-*.json'
+      - 'data/thumbs.js'
+      - 'data/media-storage.js'
+      - 'schemas/**'
+      - 'scripts/media-plan.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
+      - 'scripts/validate-media-lifecycle.mjs'
+      - 'videos/**'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Ignore cached outputs and regenerate all media'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media-lifecycle-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  resolve-source:
+    if: github.ref != 'refs/heads/main' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.lock.outputs.source_sha }}
+      source_tree: ${{ steps.lock.outputs.source_tree }}
+      project_sha256: ${{ steps.lock.outputs.project_sha256 }}
+      manifest_sha256: ${{ steps.lock.outputs.manifest_sha256 }}
+    steps:
+      - name: Checkout immutable source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve source lock
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          source_tree="$(git rev-parse 'HEAD^{tree}')"
+          project_sha256="$(sha256sum data/projects.json | cut -d ' ' -f 1)"
+          manifest_sha256="$(sha256sum data/thumbs.js | cut -d ' ' -f 1)"
+          {
+            echo "source_sha=$source_sha"
+            echo "source_tree=$source_tree"
+            echo "project_sha256=$project_sha256"
+            echo "manifest_sha256=$manifest_sha256"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "Locked source commit: $source_sha"
+            echo "Locked source tree: $source_tree"
+            echo "Project JSON SHA-256: $project_sha256"
+            echo "Manifest SHA-256: $manifest_sha256"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  validate-source:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout locked source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Validate JSON Schema
+        run: node scripts/validate-content-schema.mjs
+      - name: Validate JSON, Manifest, and Git Posters
+        run: node scripts/validate-media-lifecycle.mjs
+
+  prepare-media:
+    needs: [resolve-source, validate-source]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout locked source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Restore Original videos from R2 (read-only)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+        run: node scripts/r2-storage.mjs download-videos
+      - name: Create Source-Locked Media Plan
+        id: plan
+        env:
+          SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
+          SOURCE_TREE: ${{ needs.resolve-source.outputs.source_tree }}
+          GITHUB_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/media-plan.mjs | tee media-plan.log
+          cache_key="$(sed -n 's/^MEDIA_CACHE_KEY=//p' media-plan.log | tail -n 1)"
+          test -n "$cache_key"
+          echo "cache_key=$cache_key" >> "$GITHUB_OUTPUT"
+      - name: Stage immutable media inputs
+        run: |
+          set -euo pipefail
+          mkdir -p .media-input/originals
+          node --input-type=module <<'NODE'
+          import { readFile, copyFile, mkdir } from 'node:fs/promises';
+          import path from 'node:path';
+          const plan = JSON.parse(await readFile('media-plan.json', 'utf8'));
+          await mkdir('.media-input/originals', { recursive: true });
+          for (const item of plan.items) {
+            const name = path.basename(item.originalKey);
+            await copyFile(path.join('videos', name), path.join('.media-input/originals', name));
+          }
+          NODE
+          node scripts/artifact-manifest.mjs create .ci-media-input-manifest.json .media-input media-plan.json
+      - name: Upload source-locked media inputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: media-lifecycle-inputs
+          path: |
+            .media-input/
+            media-plan.json
+            .ci-media-input-manifest.json
+          include-hidden-files: true
+          retention-days: 7
+
+  generate-media:
+    needs: [resolve-source, prepare-media]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout locked source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Download source-locked inputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-inputs
+          path: .
+      - name: Verify input artifact integrity
+        run: node scripts/artifact-manifest.mjs verify .ci-media-input-manifest.json .media-input media-plan.json
+      - name: Verify Source Commit Lock
+        env:
+          GITHUB_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+          REQUIRE_MEDIA_SOURCE_LOCK: '1'
+        run: node scripts/validate-media-lifecycle.mjs
+      - name: Restore idempotent media cache
+        if: ${{ !inputs.force_rebuild }}
+        uses: actions/cache/restore@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.3
+        with:
+          path: .media-cache/
+          key: media-lifecycle-v1-${{ needs.prepare-media.outputs.cache_key }}
+          restore-keys: |
+            media-lifecycle-v1-
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+      - name: Generate or reuse outputs by idempotency key
+        run: node scripts/media-lifecycle-generate.mjs
+      - name: Save idempotent media cache
+        if: ${{ !inputs.force_rebuild }}
+        uses: actions/cache/save@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.3
+        with:
+          path: .media-cache/
+          key: media-lifecycle-v1-${{ needs.prepare-media.outputs.cache_key }}
+      - name: Create artifact provenance
+        env:
+          SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
+          SOURCE_TREE: ${{ needs.resolve-source.outputs.source_tree }}
+          PIPELINE_VERSION: '1.0.0'
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          const plan = JSON.parse(await readFile('media-plan.json', 'utf8'));
+          const provenance = {
+            schemaVersion: 1,
+            source: plan.source,
+            pipeline: plan.pipeline,
+            run: plan.run,
+            workflow: process.env.WORKFLOW_REF,
+            artifact: 'media-lifecycle-bundle',
+            generatedAtCommit: process.env.SOURCE_COMMIT
+          };
+          await writeFile('.media-lifecycle-bundle/provenance.json', JSON.stringify(provenance, null, 2) + '\n');
+          NODE
+      - name: Create artifact integrity manifest
+        run: node scripts/artifact-manifest.mjs create .ci-media-lifecycle-manifest.json .media-lifecycle-bundle
+      - name: Upload media lifecycle bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: media-lifecycle-bundle
+          path: |
+            .media-lifecycle-bundle/
+            .ci-media-lifecycle-manifest.json
+          include-hidden-files: true
+          retention-days: 7
+
+  verify-artifact:
+    needs: [resolve-source, generate-media]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout locked source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Download media lifecycle bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-bundle
+          path: .
+      - name: Verify artifact file hashes
+        run: node scripts/artifact-manifest.mjs verify .ci-media-lifecycle-manifest.json .media-lifecycle-bundle
+      - name: Verify embedded source provenance
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
+          EXPECTED_SOURCE_TREE: ${{ needs.resolve-source.outputs.source_tree }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+          const plan = JSON.parse(await readFile('.media-lifecycle-bundle/media-plan.json', 'utf8'));
+          const provenance = JSON.parse(await readFile('.media-lifecycle-bundle/provenance.json', 'utf8'));
+          if (plan.source.commit !== process.env.EXPECTED_SOURCE_COMMIT) throw new Error('Media Plan source commit mismatch');
+          if (plan.source.tree !== process.env.EXPECTED_SOURCE_TREE) throw new Error('Media Plan source tree mismatch');
+          if (provenance.source.commit !== process.env.EXPECTED_SOURCE_COMMIT) throw new Error('Artifact provenance source commit mismatch');
+          if (provenance.source.tree !== process.env.EXPECTED_SOURCE_TREE) throw new Error('Artifact provenance source tree mismatch');
+          if (provenance.artifact !== 'media-lifecycle-bundle') throw new Error('Unexpected artifact identity');
+          if (plan.items.length !== JSON.parse(await readFile('.media-lifecycle-bundle/preview-manifest.json', 'utf8')).items.length) throw new Error('Output item count mismatch');
+          console.log('Artifact provenance and source lock verified.');
+          NODE
+
+  attest-artifact:
+    needs: [resolve-source, verify-artifact]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download verified media lifecycle bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-bundle
+          path: .
+      - name: Attest media lifecycle artifact manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: .ci-media-lifecycle-manifest.json
+
+  artifact-ready:
+    needs: [resolve-source, attest-artifact]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report verified artifact readiness
+        env:
+          SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
+        run: |
+          echo "Media lifecycle artifact attested for source commit $SOURCE_COMMIT."
+          echo "No Git publish, R2 upload, website deployment, or Production action is part of this workflow."

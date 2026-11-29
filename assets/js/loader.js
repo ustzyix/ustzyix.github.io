@@ -15,7 +15,7 @@ import {
 } from "./media.js";
 import { discoverFiles } from "./manifest.js";
 import { MEDIA_STORAGE_BASE_URL } from "../../data/media-storage.js";
-import { appendCacheVersion, isExternalMediaUrl, resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
+import { appendCacheVersion, isExternalMediaUrl, resolveExplicitMediaSource, resolveMediaSource, resolveVideoPreview } from "./media-source.mjs";
 import { createModuleLoader } from "./module-loader.mjs";
 export { discoverFiles };
 import {
@@ -192,7 +192,10 @@ export function toEntry(
     ? (
         isExternalMediaUrl(p.src)
           ? p.src
-          : appendCacheVersion(p.src, MEDIA_MANIFEST_VERSION)
+          : appendCacheVersion(
+              resolveExplicitMediaSource(p.src, fDir, MEDIA_STORAGE_BASE_URL),
+              MEDIA_MANIFEST_VERSION
+            )
       )
     : appendCacheVersion(
         resolveMediaSource(file, fDir, MEDIA_STORAGE_BASE_URL),

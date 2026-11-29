@@ -1,25 +1,36 @@
-# External media storage
+# Media storage architecture
 
-The archive currently serves originals and generated previews from the repository. The optional `MEDIA_STORAGE_BASE_URL` in `data/media-storage.js` allows relative original and preview paths to resolve against an HTTPS media origin (for example, a custom domain in front of object storage).
+This document is the short architecture overview. Operational instructions and the current bucket configuration are maintained in [cloudflare-r2-storage.md](cloudflare-r2-storage.md).
 
-## Migration boundary
+## Current deployment
 
-- Keep the setting empty for the current GitHub Pages deployment.
-- For a future R2/S3-compatible bucket, upload source files under the same relative layout (`images/`, `videos/`) and generated video previews under `videos/preview/`.
-- Set `MEDIA_STORAGE_BASE_URL` to the bucket's **public HTTPS custom domain**, ending with a slash. Do not put access keys, signed credentials, or private tokens in this repository.
-- Explicit absolute URLs in project data continue to take precedence.
-- Thumbnail files and generated poster candidates are currently repository-local. This is a staged migration, not a complete offload of every asset.
+The live site uses the public Cloudflare R2 development origin configured in `data/media-storage.js`.
 
-## Content Security Policy
+- Image originals resolve from R2; copies of the five current source images are also retained in Git.
+- Original video files are stored in R2 and are not present in the current `main` tree.
+- Generated video previews and WebP posters remain in Git so the Motion gallery can render its lightweight media assets.
+- Image thumbnails remain in Git.
+- The static media manifest in `data/thumbs.js` retains the original image/video names needed to construct R2 object paths.
+- R2 uploads are additive. The repository workflows do not delete remote objects.
 
-Before enabling an external origin, add its exact origin to the relevant `img-src` and/or `media-src` directives in `index.html`. Do not use a broad `https:` wildcard. If the external origin serves interactive embeds, separately add it to `frame-src` and the iframe hostname allowlist in `assets/js/renderers.js`.
+The active `r2.dev` URL is an interim delivery origin. Cloudflare documents it as a development endpoint with rate limits and without the normal custom-domain cache/WAF feature set. A user-owned domain is required before moving to a production custom-domain configuration.
 
-## Operations
+## Runtime resolution
 
-1. Upload objects with stable, case-sensitive paths and correct MIME types.
-2. Verify originals and generated preview URLs over HTTPS.
-3. Set the base URL and narrowly update CSP.
-4. Run `node --test test/*.test.mjs` and `node scripts/validate-media.mjs`.
-5. Test media loading on the deployed site before removing repository copies.
+`MEDIA_STORAGE_BASE_URL` is the base for relative original and preview paths. Gallery cards use generated video previews; Lightbox uses the original video source. Thumbnails and posters remain repository-local.
 
-No bucket, CDN, credentials, or upload workflow is provisioned by this change. This avoids introducing an unconfigured external dependency into the live archive.
+Explicit absolute URLs remain unchanged. Relative project media paths are resolved against the configured media origin unless the data explicitly uses a root-relative or dot-relative local path.
+
+## Safe rollback
+
+Do not clear `MEDIA_STORAGE_BASE_URL` while original videos are absent from Git. That would make the runtime fall back to repository-relative video paths that do not exist.
+
+To return video playback to GitHub Pages-hosted originals:
+
+1. Restore the missing video sources from R2 with the read-only credentials using `node scripts/r2-storage.mjs download-videos`.
+2. Review and commit the restored source files in a separate change.
+3. Verify the source files and generated assets with `node scripts/validate-media.mjs --strict-generated`.
+4. Only then set `MEDIA_STORAGE_BASE_URL` to an empty string and run the browser E2E suite.
+5. Keep the R2 objects until the rollback has been verified.
+
+Deleting video files in a normal Git commit removes them from the current tree but does not erase their blobs from earlier Git history. Reclaiming that historical repository size requires a separate history rewrite and explicit approval.

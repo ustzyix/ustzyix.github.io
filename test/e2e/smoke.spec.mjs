@@ -104,3 +104,76 @@ test("toggles between Scatter and Grid layouts", async ({ page }) => {
   await page.locator("#layoutBtn").click();
   await expect(body).toHaveAttribute("data-layout", "scatter");
 });
+
+test("plays the Motion preview and original video from Cloudflare R2", async ({ page }) => {
+  test.setTimeout(90_000);
+
+  await page.goto("/#videos-01");
+
+  const activeCards = page.locator(".proj-view:not([hidden]) .card");
+  await expect(activeCards).toHaveCount(3);
+
+  const firstCard = activeCards.first();
+  const preview = firstCard.locator("video");
+
+  // The gallery preview must load from the public R2 origin and autoplay muted.
+  await expect.poll(
+    () => preview.evaluate((video) =>
+      video.readyState >= 2 && !video.paused && video.currentTime > 0
+    ),
+    { timeout: 30_000 }
+  ).toBe(true);
+
+  const previewSource = await preview.evaluate((video) =>
+    video.currentSrc || video.dataset.src
+  );
+  const previewUrl = new URL(previewSource);
+  expect(previewUrl.hostname).toMatch(/\.r2\.dev$/);
+  expect(previewUrl.pathname).toBe("/videos/preview/008.END_1.preview.mp4");
+
+  // Opening the card must switch from the small preview to the R2 original.
+  await firstCard.click({ force: true });
+
+  const original = page.locator("#lbVid");
+  await expect.poll(
+    () => original.evaluate((video) =>
+      video.readyState >= 1 && Number.isFinite(video.duration) && video.duration > 0
+    ),
+    { timeout: 30_000 }
+  ).toBe(true);
+
+  const originalSource = await original.evaluate((video) =>
+    video.currentSrc || video.src
+  );
+  const originalUrl = new URL(originalSource);
+  expect(originalUrl.hostname).toMatch(/\.r2\.dev$/);
+  expect(originalUrl.pathname).toBe("/videos/008.END_1.mp4");
+
+  const playbackAdvanced = await original.evaluate(async (video) => {
+    video.muted = true;
+    await video.play();
+    const start = video.currentTime;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const advanced = video.currentTime > start + 0.05;
+    video.pause();
+    return advanced;
+  });
+  expect(playbackAdvanced).toBe(true);
+
+  const seekSucceeded = await original.evaluate(async (video) => {
+    const target = Math.min(video.duration * 0.5, video.duration - 0.25);
+    if (!Number.isFinite(target) || target <= 0) return false;
+
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Video seek timed out")), 10_000);
+      video.addEventListener("seeked", () => {
+        clearTimeout(timeout);
+        resolve();
+      }, { once: true });
+      video.currentTime = target;
+    });
+
+    return Math.abs(video.currentTime - target) < 0.75;
+  });
+  expect(seekSucceeded).toBe(true);
+});

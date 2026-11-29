@@ -66,12 +66,12 @@ The preview is intended for gallery playback; the original source remains the hi
 | --- | --- |
 | `images/` | Original image sources. |
 | `thumbs/` | Generated WebP image thumbnails. |
-| `videos/` | Original video sources. |
+| `videos/` | Generated previews, posters, and their build manifest; original video sources are stored in R2. |
 | `videos/preview/` | Generated lightweight MP4 previews. |
 | `videos/posters/` | Generated WebP video posters. |
 | `data/thumbs.js` | Generated thumbnail map and media manifest. |
 
-The optional external media origin is configured in `data/media-storage.js`. It is empty by default, so media remains repository-hosted. The current external-storage path resolution covers originals and video previews; thumbnails and generated posters remain repository-local. See [docs/media-storage.md](docs/media-storage.md) before enabling an external origin.
+The active media origin is configured in `data/media-storage.js` and points to the public R2 development endpoint. Image and video originals resolve from R2; image originals are also retained in Git, while the three original video files are absent from the current Git tree. Generated image thumbnails, video previews, and video posters remain in Git. The `r2.dev` endpoint is an interim, rate-limited delivery origin rather than a production custom domain. See [docs/cloudflare-r2-storage.md](docs/cloudflare-r2-storage.md) for the actual configuration and safe rollback procedure.
 
 ## GitHub Actions
 
@@ -79,19 +79,18 @@ Three workflows maintain and validate the project:
 
 - **Make Thumbnails** (`.github/workflows/make-thumbs.yml`): generates image thumbnails, refreshes the static media manifest, and cleans up stale generated thumbnails.
 - **Video Previews** (`.github/workflows/video-preview.yml`): processes supported source video formats into MP4 previews and WebP posters, tracks source changes for incremental generation, removes stale outputs, and supports a manual full rebuild.
-- **Runtime Tests** (`.github/workflows/runtime-tests.yml`): runs the Node.js test suite, checks the CSP policy, and validates repository media.
+- **Runtime Tests** (`.github/workflows/runtime-tests.yml`): runs Node.js tests, CSP/workflow/edge validators, Chromium browser E2E tests, repository media validation, and public R2 object verification.
 
-The media workflows coordinate generated-asset writes to avoid concurrent workflow races. The video workflow runs strict generated-asset validation after generation and cleanup.
+The thumbnail and video workflows use separate concurrency groups. Their publishers stage only their own generated paths and retry/rebase when another generated-asset commit reaches `main` first. The video workflow restores original sources from R2 into its temporary runner workspace and publishes only previews, posters, and its generation manifest.
 
 ## Repository layout
 
 ```text
 .
-├── .github/
-│   └── workflows/
-│       ├── make-thumbs.yml
-│       ├── runtime-tests.yml
-│       └── video-preview.yml
+├── .github/workflows/
+│   ├── make-thumbs.yml
+│   ├── runtime-tests.yml
+│   └── video-preview.yml
 ├── assets/
 │   ├── css/
 │   │   ├── tokens.css
@@ -103,11 +102,14 @@ The media workflows coordinate generated-asset writes to avoid concurrent workfl
 │       ├── loader.js
 │       ├── main.js
 │       ├── manifest.js
+│       ├── media-manifest.mjs
 │       ├── media-source.mjs
 │       ├── media.js
+│       ├── module-loader.mjs
 │       ├── overlays.js
 │       ├── renderers.js
 │       ├── state.js
+│       ├── url-utils.mjs
 │       └── view-lifecycle.js
 ├── data/
 │   ├── archive-01.js
@@ -116,21 +118,49 @@ The media workflows coordinate generated-asset writes to avoid concurrent workfl
 │   ├── thumbs.js
 │   └── videos-01.js
 ├── docs/
+│   ├── browser-e2e.md
+│   ├── cloudflare-r2-storage.md
+│   ├── edge-proxy.md
 │   ├── media-storage.md
+│   ├── repository-governance.md
 │   └── security-posture.md
+├── edge/
+│   ├── proxy.mjs
+│   ├── worker.mjs
+│   └── wrangler.toml
 ├── images/
+├── scripts/
+│   ├── artifact-manifest.mjs
+│   ├── csp-policy.mjs
+│   ├── media-remote-check.mjs
+│   ├── r2-storage.mjs
+│   ├── validate-edge-proxy.mjs
+│   ├── validate-media.mjs
+│   ├── validate-security.mjs
+│   ├── validate-workflow-pins.mjs
+│   └── workflow-governance.mjs
+├── test/
+│   ├── e2e/smoke.spec.mjs
+│   ├── artifact-manifest.test.mjs
+│   ├── csp-policy.test.mjs
+│   ├── edge-proxy.test.mjs
+│   ├── manifest-cache.test.mjs
+│   ├── media-remote-check.test.mjs
+│   ├── media-source.test.mjs
+│   ├── module-loader.test.mjs
+│   ├── r2-storage.test.mjs
+│   ├── url-utils.test.mjs
+│   └── workflow-governance.test.mjs
 ├── thumbs/
 ├── videos/
+│   ├── .preview-manifest.json
 │   ├── posters/
 │   └── preview/
-├── scripts/
-│   ├── validate-media.mjs
-│   └── validate-security.mjs
-├── test/
-│   └── media-source.test.mjs
 ├── index.html
 ├── LICENSE
-└── README.md
+├── playwright.config.mjs
+├── README.md
+└── requirements-media.txt
 ```
 
 ## Local development
@@ -147,7 +177,7 @@ Then open http://localhost:8080/.
 
 ## Validation
 
-The project uses Node.js built-in test tooling; no third-party test framework is required. Use Node.js 22 or later.
+Unit tests use Node.js built-in `node:test`; browser E2E tests use Playwright Test as a CI/test-only dependency. Neither tool is part of the production runtime. Use Node.js 22 or later.
 
 Run the current checks from the repository root:
 
@@ -168,7 +198,7 @@ The media validator treats missing generated video outputs as warnings by defaul
 node scripts/validate-media.mjs --strict-generated
 ```
 
-The current automated tests cover media-source resolution and parity between supported source formats and the video workflow. They are not a substitute for browser-level interaction, playback, accessibility, or deployed-host testing.
+The automated suite includes 64 Node.js tests and six Chromium E2E tests. Browser coverage includes the Archive gallery, project switching, Lightbox focus behavior, layout controls, and real playback of a Motion preview and its original R2 video, including seeking. Public R2 validation checks every manifest object for HTTP 200, expected Content-Type, and immutable cache metadata. These checks do not replace cross-browser/mobile testing, an accessibility audit, or a deployed-host CORS/header scan. See [docs/browser-e2e.md](docs/browser-e2e.md) for the browser suite.
 
 ## Security model and hosting limitations
 

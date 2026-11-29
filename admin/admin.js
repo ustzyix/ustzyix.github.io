@@ -22,7 +22,12 @@ function thumbnailFor(item, project) {
   }
   return "/thumbs/" + encodeURIComponent(file.replace(/\.[^.]+$/, ".webp"));
 }
-function bindImageFallbacks(root) {\n  root.querySelectorAll("img").forEach((image) => {\n    image.addEventListener("error", () => { image.hidden = true; }, { once: true });\n  });\n}\nfunction imageMarkup(src, alt, fallback) {
+function bindImageFallbacks(root) {
+  root.querySelectorAll("img").forEach((image) => {
+    image.addEventListener("error", () => { image.hidden = true; }, { once: true });
+  });
+}
+function imageMarkup(src, alt, fallback) {
   return `<div class="project-cover"><div class="cover-fallback">${escapeHtml(fallback)}</div><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy"/></div>`;
 }
 function projectCard(project) {
@@ -78,7 +83,8 @@ function renderStats() {
 }
 function renderProjectCards(target, projects) {
   target.innerHTML = projects.map(projectCard).join("");
-  bindImageFallbacks(target);\n  target.querySelectorAll("[data-project-id]").forEach((card) => {
+  bindImageFallbacks(target);
+  target.querySelectorAll("[data-project-id]").forEach((card) => {
     const open = () => showProject(card.dataset.projectId);
     card.addEventListener("click", open);
     card.addEventListener("keydown", (event) => {
@@ -90,7 +96,8 @@ function renderProjectCards(target, projects) {
   });
 }
 function renderMedia(target, items) {
-  target.innerHTML = items.map(mediaRow).join("");\n  bindImageFallbacks(target);
+  target.innerHTML = items.map(mediaRow).join("");
+  bindImageFallbacks(target);
 }
 function render() {
   renderStats();
@@ -139,7 +146,8 @@ function showProject(projectId) {
     <div class="detail-heading"><div><p class="eyebrow">${escapeHtml(project.code || project.id)} / PROJECT RECORD</p><h1 id="detail-title">${escapeHtml(project.title)}</h1><p class="page-description">${escapeHtml(project.sub || "")} · ${escapeHtml(project.year || "—")}</p></div><span class="snapshot-tag">READ ONLY</span></div>
     <p class="detail-summary">${rows.length} media entries · Source: ${escapeHtml(project.data || "—")}</p>
     <div class="detail-list">${rows.map((item) => `<article class="detail-row"><div class="media-thumb"><img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" onerror="this.hidden=true"/></div><div class="detail-row-main"><strong>${escapeHtml(item.title || item.file || "Untitled")}</strong><small>${escapeHtml(item.sub || item.file || "")}</small></div><span class="detail-side">${escapeHtml(item.kind)}</span></article>`).join("")}</div>`;
-  bindImageFallbacks($("#project-detail"));\n  setView("project-detail");
+  bindImageFallbacks($("#project-detail"));
+  setView("project-detail");
 }
 document.querySelectorAll("[data-view]").forEach((button) => {
   button.addEventListener("click", () => setView(button.dataset.view));

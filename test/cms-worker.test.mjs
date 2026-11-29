@@ -5,8 +5,11 @@ import {
   createSessionToken,
   verifySessionToken,
   isAllowedLogin,
-  isAllowedGithubUser
+  isAllowedGithubUser,
+  detectImageContentType,
+  sanitizeImageFilename
 } from "../cms/worker/src/index.mjs";
+import worker from "../cms/worker/src/index.mjs";
 
 const workerSource = await readFile(new URL("../cms/worker/src/index.mjs", import.meta.url), "utf8");
 const config = await readFile(new URL("../cms/worker/wrangler.toml", import.meta.url), "utf8");
@@ -67,4 +70,175 @@ test("Worker protects dashboard assets and exposes no mutation or upload routes"
   assert.match(config, /run_worker_first = true/);
   assert.match(config, /CMS_WORKER_ORIGIN/);
   assert.match(config, /CMS_SITE_ORIGIN/);
+  assert.match(config, /CMS_R2_PUBLIC_ORIGIN/);
+  assert.match(config, /binding = "MEDIA_BUCKET"/);
+  assert.match(config, /bucket_name = "ustzyix-media"/);
+});
+
+
+const workerOrigin = "https://ustzyix-content-studio.nearzaaaaaa007.workers.dev";
+const publicR2Origin = "https://pub-136d21b0407849eb8991fe8b9088aebe.r2.dev";
+const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+async function sessionCookie() {
+  const token = await createSessionToken({
+    iss: "ustzyix-cms",
+    aud: "admin",
+    sub: 85784562,
+    login: "ustzyix",
+    exp: Math.floor(Date.now() / 1000) + 600
+  }, secret);
+  return "__Host-cms_session=" + token;
+}
+
+function makeR2Bucket() {
+  const writes = [];
+  return {
+    writes,
+    async list(options) {
+      assert.equal(options.prefix, "images/");
+      assert.equal(options.limit, 100);
+      return {
+        objects: [{
+          key: "images/existing.jpg",
+          size: 1234,
+          uploaded: new Date("2026-11-29T00:00:00.000Z"),
+          customMetadata: { originalName: "existing.jpg" }
+        }],
+        truncated: false,
+        cursor: null
+      };
+    },
+    async put(key, body, options) {
+      writes.push({ key, body, options });
+      return { key, size: body.byteLength, uploaded: new Date("2026-11-29T01:00:00.000Z") };
+    }
+  };
+}
+
+function cmsEnv(bucket) {
+  return {
+    CMS_WORKER_ORIGIN: workerOrigin,
+    CMS_SESSION_SECRET: secret,
+    CMS_ALLOWED_GITHUB_LOGIN: "ustzyix",
+    CMS_ALLOWED_GITHUB_USER_ID: "85784562",
+    CMS_R2_PUBLIC_ORIGIN: publicR2Origin,
+    MEDIA_BUCKET: bucket
+  };
+}
+
+test("image content sniffing accepts supported raster formats and rejects SVG or unknown data", () => {
+  assert.equal(detectImageContentType(pngBytes), "image/png");
+  assert.equal(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00])), "image/jpeg");
+  assert.equal(detectImageContentType(new TextEncoder().encode("<svg><script/>")), null);
+  assert.equal(sanitizeImageFilename("../../my image.png"), "my image.png");
+});
+
+test("R2 image inventory requires an authenticated single-account session", async () => {
+  const bucket = makeR2Bucket();
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images"),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 401);
+  assert.equal(bucket.writes.length, 0);
+});
+
+test("authenticated R2 image inventory returns only image metadata and public URLs", async () => {
+  const bucket = makeR2Bucket();
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      headers: { Cookie: await sessionCookie() }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].key, "images/existing.jpg");
+  assert.equal(result.items[0].url, publicR2Origin + "/images/existing.jpg");
+  assert.equal(result.hasMore, false);
+});
+
+test("R2 image upload is authenticated, origin-checked, content-sniffed, and additive", async () => {
+  const bucket = makeR2Bucket();
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      method: "POST",
+      headers: {
+        Cookie: await sessionCookie(),
+        Origin: workerOrigin,
+        "X-CMS-Request": "1",
+        "X-File-Name": "../../new image.png",
+        "Content-Type": "image/png"
+      },
+      body: pngBytes
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(result.uploaded, true);
+  assert.match(result.item.key, /^images\/cms-[0-9a-f-]+\.png$/);
+  assert.equal(result.item.name, "new image.png");
+  assert.equal(result.item.size, pngBytes.byteLength);
+  assert.equal(bucket.writes.length, 1);
+  assert.equal(bucket.writes[0].options.httpMetadata.contentType, "image/png");
+  assert.equal(bucket.writes[0].options.customMetadata.uploadedBy, "ustzyix");
+});
+
+test("R2 image upload rejects cross-origin, unsupported, and mismatched payloads without writes", async () => {
+  const bucket = makeR2Bucket();
+  const cookie = await sessionCookie();
+  const crossOrigin = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: "https://evil.example", "X-CMS-Request": "1", "Content-Type": "image/png" },
+      body: pngBytes
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(crossOrigin.status, 403);
+
+  const unsupported = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1", "Content-Type": "image/svg+xml" },
+      body: new TextEncoder().encode("<svg/>")
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(unsupported.status, 415);
+
+  const mismatch = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1", "Content-Type": "image/jpeg" },
+      body: pngBytes
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(mismatch.status, 415);
+  assert.equal(bucket.writes.length, 0);
+});
+
+test("R2 image API does not expose deletion and requires a valid R2 binding", async () => {
+  const bucket = makeR2Bucket();
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      method: "DELETE",
+      headers: { Cookie: await sessionCookie() }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 405);
+  assert.equal(bucket.writes.length, 0);
+
+  const unavailable = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      headers: { Cookie: await sessionCookie() }
+    }),
+    { ...cmsEnv(bucket), MEDIA_BUCKET: undefined }
+  );
+  assert.equal(unavailable.status, 503);
 });

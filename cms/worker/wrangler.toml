@@ -6,8 +6,13 @@ workers_dev = true
 [vars]
 CMS_SITE_ORIGIN = "https://ustzyix.github.io"
 CMS_WORKER_ORIGIN = "https://ustzyix-content-studio.nearzaaaaaa007.workers.dev"
+CMS_R2_PUBLIC_ORIGIN = "https://pub-136d21b0407849eb8991fe8b9088aebe.r2.dev"
 
 [assets]
 directory = "../../.github/cms/public"
 binding = "ASSETS"
 run_worker_first = true
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "ustzyix-media"

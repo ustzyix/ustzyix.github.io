@@ -25,7 +25,7 @@
         <button class="nav-item is-disabled" type="button" disabled aria-describedby="publishing-note"><span class="nav-icon">↗</span>Publishing<span class="soon">PHASE 5</span></button>
       </nav>
       <div class="sidebar-bottom">
-        <div class="connection"><span class="status-dot"></span><span>Repository data</span><strong>READ ONLY</strong></div>
+        <div class="connection"><span class="status-dot"></span><span>R2 media</span><strong>CONNECTED</strong></div>
         <a class="site-link" href="../">← View live website</a>
       </div>
     </aside>
@@ -39,7 +39,7 @@
       <div class="content-wrap">
         <section class="notice" role="note">
           <span class="notice-icon">i</span>
-          <div><strong>Phase 2 · Authenticated workspace</strong><p>Access is restricted by the CMS Worker to the configured GitHub account. Content remains read-only in this phase.</p></div>
+          <div><strong>Phase 3 · R2 Image Manager</strong><p>Authenticated image inventory and additive uploads are enabled. Existing objects cannot be deleted or overwritten; website publishing remains PR-based.</p></div>
         </section>
 
         <section class="view is-visible" id="view-overview" aria-labelledby="page-title">
@@ -62,7 +62,23 @@
         </section>
 
         <section class="view" id="view-media" aria-labelledby="media-title" hidden>
-          <div class="page-heading"><div><p class="eyebrow">ASSET INVENTORY</p><h1 id="media-title">Media Library</h1><p class="page-description">A read-only inventory of media entries declared by each project.</p></div></div>
+          <div class="page-heading"><div><p class="eyebrow">ASSET INVENTORY</p><h1 id="media-title">Media Library</h1><p class="page-description">Browse existing R2 images and upload new originals to the media bucket.</p></div></div>
+          <section class="r2-manager" aria-labelledby="r2-images-title">
+            <div class="section-heading r2-heading">
+              <div><p class="eyebrow">CLOUDFLARE R2 · ustzyix-media</p><h2 id="r2-images-title">Image Storage</h2></div>
+              <div class="upload-controls">
+                <input id="image-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden/>
+                <button class="upload-button" id="upload-image-button" type="button">Upload image</button>
+              </div>
+            </div>
+            <p class="r2-help">JPG, PNG, WebP, GIF or AVIF · Maximum 10 MB per file. Uploads create new objects; no existing file can be overwritten or deleted here.</p>
+            <div class="toolbar r2-toolbar"><label class="search-box"><span>⌕</span><input id="r2-image-search" type="search" placeholder="Search R2 images…" autocomplete="off"/></label><span class="result-count" id="r2-image-result-count"></span></div>
+            <p class="r2-status" id="image-upload-status" role="status" aria-live="polite">Loading R2 image inventory…</p>
+            <div class="r2-image-grid" id="r2-image-grid"></div>
+            <div class="empty-state" id="r2-image-empty" hidden>No images found in the R2 images/ directory.</div>
+            <button class="load-more-button" id="load-more-images" type="button" hidden>Load more images</button>
+          </section>
+          <div class="section-heading project-media-heading"><div><p class="eyebrow">PROJECT REGISTRY</p><h2>Declared Media</h2></div></div>
           <div class="toolbar"><label class="search-box"><span>⌕</span><input id="media-search" type="search" placeholder="Search media or project…" autocomplete="off"/></label><span class="result-count" id="media-result-count"></span></div>
           <div class="media-list" id="media-list"></div>
           <div class="empty-state" id="media-empty" hidden>No media entries match this search.</div>
@@ -73,7 +89,7 @@
           <div id="project-detail"></div>
         </section>
 
-        <footer class="footer"><span>USTZYIX CONTENT STUDIO</span><span>PHASE 2 · AUTHENTICATED · READ ONLY · <span id="last-updated">—</span></span></footer>
+        <footer class="footer"><span>USTZYIX CONTENT STUDIO</span><span>PHASE 3 · AUTHENTICATED · R2 IMAGE MANAGER · <span id="last-updated">—</span></span></footer>
         <p class="sr-only" id="status-message" role="status" aria-live="polite"></p>
       </div>
     </main>

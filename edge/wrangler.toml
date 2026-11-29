@@ -15,3 +15,11 @@ ORIGIN_URL = "https://ustzyix.github.io"
 binding = "TELEMETRY_DB"
 database_name = "ustzyix-telemetry"
 database_id = "64a53c28-ee14-4d53-934a-7f8d71349ae0"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60

@@ -188,7 +188,7 @@ export async function loadContentSnapshot(env, options = {}) {
   const projects = [];
   for (const project of registryModule.value.projects) {
     if (!project || !validateProjectId(project.id) || project.data !== "data/" + project.id + ".js") continue;
-    const detailFile = await getRepositoryFile(project.data.replace(/\\.js$/, ".json"), baseSha, token);
+    const detailFile = await getRepositoryFile(project.data.replace(/\.js$/, ".json"), baseSha, token);
     const detailModule = parseDataModule(detailFile.content);
     if (detailModule.mode !== "default" || !Array.isArray(detailModule.value.photos)) {
       throw new Error("Project data has an unsupported format: " + project.id);
@@ -233,8 +233,8 @@ export async function publishContentUpdate(env, payload) {
     throw new Error("The selected project uses an unsupported data format.");
   }
   const updated = applyContentUpdate(registryModule.value, detailModule.value, payload, payload.projectId);
-  const registryContent = JSON.stringify(updated.registry, null, 2) + "\\n";
-  const detailContent = JSON.stringify(updated.detail, null, 2) + "\\n";
+  const registryContent = JSON.stringify(updated.registry, null, 2) + "\n";
+  const detailContent = JSON.stringify(updated.detail, null, 2) + "\n";
 
   const branch = "cms/content-" + payload.projectId + "-" + Date.now() + "-" + crypto.randomUUID().slice(0, 8);
   const [registryBlob, detailBlob] = await Promise.all([
@@ -274,7 +274,7 @@ export async function publishContentUpdate(env, payload) {
         "## Content Studio publishing proposal",
         "",
         "- Project: \`" + payload.projectId + "\`",
-        "- Updated files: \`data/projects.js\`, \`data/" + payload.projectId + ".js\`",
+        "- Updated files: `data/projects.json`, `data/" + payload.projectId + ".json`",
         "- Changes are isolated to a new branch and this Draft PR.",
         "- No direct writes to \`main\`, no Worker deployment, and no R2 object mutations."
       ].join("\n")

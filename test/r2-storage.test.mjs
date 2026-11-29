@@ -162,3 +162,62 @@ test("download verifies remote size and SHA-256 before exposing the file", async
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("read-only download can compute a local SHA-256 when remote metadata is absent", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "r2-download-audit-"));
+  try {
+    const target = path.join(root, "videos", "legacy.mp4");
+    const data = Buffer.from("legacy object without sha metadata");
+    const calls = [];
+    const runner = (args) => {
+      calls.push(args);
+      if (args[0] === "s3api") {
+        return JSON.stringify({ ContentLength: data.length, Metadata: {} });
+      }
+      writeFileSync(args[3], data);
+      return "";
+    };
+    await assert.rejects(
+      () => downloadR2Files([{ key: "videos/legacy.mp4", target }], uploadConfig, root, runner),
+      /missing SHA-256 metadata/
+    );
+    assert.equal(calls.length, 1, "default mode must stop before downloading unverified bytes");
+
+    calls.length = 0;
+    assert.equal(await downloadR2Files(
+      [{ key: "videos/legacy.mp4", target }], uploadConfig, root, runner,
+      { allowMissingSha256: true, writeIntegrityManifest: true }
+    ), 1);
+    assert.deepEqual(await readFile(target), data);
+    const manifest = JSON.parse(await readFile(path.join(root, ".r2-source-integrity.json"), "utf8"));
+    assert.equal(manifest.objects[0].verification, "downloaded-bytes-sha256");
+    assert.equal(manifest.objects[0].contentLength, data.length);
+    assert.equal(manifest.objects[0].sha256, createHash("sha256").update(data).digest("hex"));
+    assert.equal(manifest.objects[0].remoteSha256, null);
+    assert.ok(calls.some(args => args[0] === "s3"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("read-only fallback never ignores a malformed or mismatching remote SHA-256", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "r2-download-bad-sha-"));
+  try {
+    const target = path.join(root, "videos", "clip.mp4");
+    const data = Buffer.from("payload");
+    const runner = (args) => {
+      if (args[0] === "s3api") {
+        return JSON.stringify({ ContentLength: data.length, Metadata: { sha256: "not-a-sha256" } });
+      }
+      writeFileSync(args[3], data);
+      return "";
+    };
+    await assert.rejects(
+      () => downloadR2Files([{ key: "videos/clip.mp4", target }], uploadConfig, root, runner,
+        { allowMissingSha256: true, writeIntegrityManifest: true }),
+      /malformed SHA-256 metadata/
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

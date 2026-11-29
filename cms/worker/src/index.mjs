@@ -104,6 +104,15 @@ export function isAllowedLogin(login, allowlist) {
   return expected.length > 0 && login.trim().toLowerCase() === expected;
 }
 
+export function isAllowedGithubUser(profile, allowlist, allowedUserId) {
+  return Boolean(
+    profile &&
+    Number.isSafeInteger(profile.id) &&
+    String(profile.id) === String(allowedUserId || "") &&
+    isAllowedLogin(profile.login, allowlist)
+  );
+}
+
 function getCookie(request, name) {
   const header = request.headers.get("Cookie") || "";
   for (const item of header.split(";")) {
@@ -141,6 +150,7 @@ function hasAuthConfig(env) {
     env.CMS_GITHUB_CLIENT_ID &&
     env.CMS_GITHUB_CLIENT_SECRET &&
     env.CMS_ALLOWED_GITHUB_LOGIN &&
+    env.CMS_ALLOWED_GITHUB_USER_ID &&
     env.CMS_SESSION_SECRET &&
     env.CMS_WORKER_ORIGIN &&
     env.CMS_SITE_ORIGIN
@@ -148,10 +158,14 @@ function hasAuthConfig(env) {
 }
 
 async function readSession(request, env) {
-  if (!env.CMS_SESSION_SECRET || !env.CMS_ALLOWED_GITHUB_LOGIN) return null;
+  if (!env.CMS_SESSION_SECRET || !env.CMS_ALLOWED_GITHUB_LOGIN || !env.CMS_ALLOWED_GITHUB_USER_ID) return null;
   const token = getCookie(request, SESSION_COOKIE);
   const session = await verifySessionToken(token, env.CMS_SESSION_SECRET);
-  if (!session || !isAllowedLogin(session.login, env.CMS_ALLOWED_GITHUB_LOGIN)) return null;
+  if (
+    !session ||
+    String(session.sub) !== String(env.CMS_ALLOWED_GITHUB_USER_ID) ||
+    !isAllowedLogin(session.login, env.CMS_ALLOWED_GITHUB_LOGIN)
+  ) return null;
   return session;
 }
 
@@ -231,7 +245,7 @@ async function finishLogin(request, env) {
       return textResponse("GitHub identity could not be verified.", 502, { "Set-Cookie": clearCookie(STATE_COOKIE) });
     }
     const profile = await profileResponse.json();
-    if (!Number.isInteger(profile.id) || !isAllowedLogin(profile.login, env.CMS_ALLOWED_GITHUB_LOGIN)) {
+    if (!isAllowedGithubUser(profile, env.CMS_ALLOWED_GITHUB_LOGIN, env.CMS_ALLOWED_GITHUB_USER_ID)) {
       return textResponse("This GitHub account is not authorized for Content Studio.", 403, {
         "Set-Cookie": clearCookie(STATE_COOKIE)
       });

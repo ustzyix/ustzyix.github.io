@@ -7,6 +7,9 @@ on:
       - 'images/**'
       - 'videos/**'
       - 'audio/**'
+      - 'data/projects.json'
+      - 'data/videos-*.json'
+      - 'scripts/sync-media-manifest.mjs'
       - '.github/workflows/make-thumbs.yml'
   workflow_dispatch:
 
@@ -209,6 +212,11 @@ jobs:
           media_count = sum(len(files) for files in media_manifest.values())
           print(f"Generated thumbnail map for {len(thumbs_map)} images and manifest for {media_count} media files.")
           EOF
+
+      - name: Synchronize video manifest from canonical Gallery JSON
+        env:
+          MEDIA_MANIFEST_VERSION: ${{ github.sha }}
+        run: node scripts/sync-media-manifest.mjs
 
       - name: Validate media manifest and thumbnails
         run: node scripts/validate-media.mjs

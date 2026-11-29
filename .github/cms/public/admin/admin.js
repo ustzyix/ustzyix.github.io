@@ -2,7 +2,7 @@ import { GALLERY } from "../data/projects.js";
 import { mergeUniqueR2Images, resolveR2NextCursor } from "./r2-pagination.mjs";
 
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, activeProject: null, view: "overview" };
+const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, r2Videos: [], r2VideoCursor: null, r2VideoHasMore: false, r2VideoLoading: false, activeProject: null, view: "overview" };
 
 async function requireSession() {
   const response = await fetch("/auth/session", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
@@ -258,6 +258,112 @@ async function deleteImage(item, button) {
   }
 }
 
+
+function formatVideoBytes(value) {
+  const bytes = Number(value) || 0;
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
+function renderR2Videos() {
+  const target = $("#r2-video-grid");
+  const query = ($("#r2-video-search")?.value || "").trim().toLowerCase();
+  const matching = state.r2Videos.filter((item) => [item.name, item.key].join(" ").toLowerCase().includes(query));
+  target.innerHTML = matching.map((item) => `
+    <article class="r2-video-card">
+      <video controls preload="metadata" src="${escapeHtml(item.url)}" aria-label="${escapeHtml(item.name)}"></video>
+      <div class="r2-image-meta">
+        <strong>${escapeHtml(item.name)}</strong>
+        <span>${formatVideoBytes(item.size)} · ${escapeHtml(item.key)}</span>
+        <span>${item.managedByCms ? "CMS upload" : "Existing R2 object"} · ${escapeHtml(item.contentType)}</span>
+      </div>
+    </article>`).join("");
+  $("#r2-video-empty").hidden = matching.length > 0;
+  $("#r2-video-result-count").textContent = matching.length + " / " + state.r2Videos.length + " VIDEOS";
+  $("#load-more-videos").hidden = !state.r2VideoHasMore;
+}
+async function loadR2Videos({ append = false } = {}) {
+  if (state.r2VideoLoading || (append && (!state.r2VideoHasMore || !state.r2VideoCursor))) return;
+  state.r2VideoLoading = true;
+  const requestedCursor = append ? state.r2VideoCursor : null;
+  $("#video-upload-status").textContent = "Loading R2 video inventory…";
+  try {
+    const endpoint = new URL("/api/media/videos", location.origin);
+    if (requestedCursor) endpoint.searchParams.set("cursor", requestedCursor);
+    const response = await fetch(endpoint, {
+      credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }
+    });
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "R2 video inventory could not be loaded");
+    const byKey = new Map(state.r2Videos.map((item) => [item.key, item]));
+    for (const item of Array.isArray(result.items) ? result.items : []) {
+      if (item && typeof item.key === "string" && item.key) byKey.set(item.key, item);
+    }
+    const added = byKey.size - state.r2Videos.length;
+    state.r2Videos = [...byKey.values()];
+    state.r2VideoCursor = result.hasMore && result.nextCursor && result.nextCursor !== requestedCursor
+      ? result.nextCursor : null;
+    state.r2VideoHasMore = Boolean(state.r2VideoCursor);
+    if (append && added === 0) {
+      state.r2VideoCursor = null;
+      state.r2VideoHasMore = false;
+    }
+    renderR2Videos();
+    $("#video-upload-status").textContent = state.r2Videos.length + " unique video object(s) in R2" +
+      (append && added === 0 ? " · pagination stopped because this page contained no new videos" : "");
+  } catch (error) {
+    $("#video-upload-status").textContent = error.message || "R2 video inventory could not be loaded";
+  } finally {
+    state.r2VideoLoading = false;
+  }
+}
+async function uploadVideo(file) {
+  const allowed = { "video/mp4": ".mp4", "video/webm": ".webm" };
+  if (!file || !allowed[file.type] || !file.name.toLowerCase().endsWith(allowed[file.type])) {
+    $("#video-upload-status").textContent = "Choose an MP4 or WebM video with a matching filename extension.";
+    return;
+  }
+  if (file.size < 12 || file.size > 100 * 1024 * 1024) {
+    $("#video-upload-status").textContent = "Video must be between 12 bytes and 100 MB.";
+    return;
+  }
+  const button = $("#upload-video-button");
+  button.disabled = true;
+  $("#video-upload-status").textContent = "Uploading " + file.name + " to R2…";
+  try {
+    const response = await fetch("/api/media/videos", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": file.type,
+        "X-File-Name": encodeURIComponent(file.name),
+        "X-CMS-Request": "1"
+      },
+      body: file
+    });
+    const result = await response.json();
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    if (!response.ok) throw new Error(result.error || "Video upload failed");
+    state.r2VideoCursor = null;
+    state.r2VideoHasMore = false;
+    await loadR2Videos();
+    $("#video-upload-status").textContent = "Uploaded " + result.item.name + " to R2. Preview/poster generation and publishing remain separate.";
+  } catch (error) {
+    $("#video-upload-status").textContent = error.message || "Video upload failed";
+  } finally {
+    button.disabled = false;
+    $("#video-file-input").value = "";
+  }
+}
+
 function render() {
   renderStats();
   renderProjectCards($("#overview-projects"), state.projects);
@@ -319,6 +425,10 @@ $("#media-search").addEventListener("input", render);
 $("#back-projects").addEventListener("click", () => setView("projects"));
 $("#upload-image-button").addEventListener("click", () => $("#image-file-input").click());
 $("#image-file-input").addEventListener("change", (event) => uploadImage(event.target.files?.[0]));
+$("#upload-video-button").addEventListener("click", () => $("#video-file-input").click());
+$("#video-file-input").addEventListener("change", (event) => uploadVideo(event.target.files?.[0]));
+$("#r2-video-search").addEventListener("input", renderR2Videos);
+$("#load-more-videos").addEventListener("click", () => loadR2Videos({ append: true }));
 $("#load-more-images").addEventListener("click", () => loadR2Images({ append: true }));
 $("#r2-image-search").addEventListener("input", renderR2Images);
 $("#refresh-button").addEventListener("click", async () => {
@@ -326,12 +436,14 @@ $("#refresh-button").addEventListener("click", async () => {
   $("#status-message").textContent = "Reloading project data";
   await loadProjects();
   await loadR2Images();
+  await loadR2Videos();
   $("#refresh-button").disabled = false;
   $("#status-message").textContent = "Project data reloaded";
 });
 requireSession().then(async () => {
   await loadProjects();
   await loadR2Images();
+  await loadR2Videos();
 }).catch(() => {
   $("#status-message").textContent = "Project data could not be loaded";
   $("#overview-projects").innerHTML = '<p class="empty-state">Unable to load project registry. Check the repository data modules.</p>';

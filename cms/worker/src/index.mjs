@@ -7,6 +7,9 @@ const decoder = new TextDecoder();
 const PUBLIC_PREFIXES = ["/data/", "/thumbs/", "/videos/posters/"];
 const IMAGE_PREFIX = "images/";
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const VIDEO_PREFIX = "videos/";
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const VIDEO_CONTENT_TYPES = Object.freeze({ "video/mp4": "mp4", "video/webm": "webm" });
 const IMAGE_CONTENT_TYPES = Object.freeze({
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -531,6 +534,219 @@ async function deleteR2Image(request, env, session) {
   }
 }
 
+
+export function detectVideoContentType(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 12) return null;
+  if (
+    bytes[0] === 0x1a && bytes[1] === 0x45 &&
+    bytes[2] === 0xdf && bytes[3] === 0xa3
+  ) return "video/webm";
+  if (
+    bytes[4] === 0x66 && bytes[5] === 0x74 &&
+    bytes[6] === 0x79 && bytes[7] === 0x70
+  ) return "video/mp4";
+  return null;
+}
+
+function videoContentTypeFromKey(key) {
+  const extension = key.split(".").pop()?.toLowerCase();
+  return extension === "mp4" ? "video/mp4" : extension === "webm" ? "video/webm" : "";
+}
+
+async function readVideoStream(request, maximum) {
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength === null || !/^[0-9]+$/.test(declaredLength)) {
+    throw new TypeError("A valid Content-Length header is required for video uploads.");
+  }
+  const contentLength = Number(declaredLength);
+  if (!Number.isSafeInteger(contentLength) || contentLength < 12 || contentLength > maximum) {
+    throw new RangeError("Video must be between 12 bytes and 100 MB.");
+  }
+  if (!request.body) throw new TypeError("Video file is empty.");
+  const reader = request.body.getReader();
+  const prefixChunks = [];
+  let prefixLength = 0;
+  try {
+    while (prefixLength < 12) {
+      const part = await reader.read();
+      if (part.done) break;
+      prefixChunks.push(part.value);
+      prefixLength += part.value.byteLength;
+      if (prefixLength > contentLength) throw new TypeError("Video body exceeds its declared size.");
+    }
+    if (prefixLength < 12) throw new TypeError("Video file is too small or incomplete.");
+    const prefix = new Uint8Array(prefixLength);
+    let offset = 0;
+    for (const chunk of prefixChunks) {
+      prefix.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    let prefixPending = true;
+    let streamedLength = prefixLength;
+    const stream = new ReadableStream({
+      async pull(controller) {
+        try {
+          if (prefixPending) {
+            prefixPending = false;
+            controller.enqueue(prefix);
+            return;
+          }
+          const part = await reader.read();
+          if (part.done) {
+            reader.releaseLock();
+            if (streamedLength !== contentLength) {
+              controller.error(new TypeError("Video body length does not match Content-Length."));
+              return;
+            }
+            controller.close();
+          } else {
+            streamedLength += part.value.byteLength;
+            if (streamedLength > contentLength) {
+              controller.error(new TypeError("Video body exceeds its declared size."));
+              try { await reader.cancel("Video body exceeds Content-Length."); } catch {}
+              try { reader.releaseLock(); } catch {}
+              return;
+            }
+            controller.enqueue(part.value);
+          }
+        } catch (error) {
+          try { reader.releaseLock(); } catch {}
+          controller.error(error);
+        }
+      },
+      async cancel(reason) {
+        try { await reader.cancel(reason); } finally {
+          try { reader.releaseLock(); } catch {}
+        }
+      }
+    });
+    return { stream, prefix, contentLength };
+  } catch (error) {
+    try { await reader.cancel(error); } catch {}
+    try { reader.releaseLock(); } catch {}
+    throw error;
+  }
+}
+
+async function listR2Videos(request, env, session) {
+  if (!env.MEDIA_BUCKET) return json({ error: "R2 video storage is not configured" }, 503);
+  const origin = imagePublicOrigin(env);
+  if (!origin) return json({ error: "R2 public media origin is not configured" }, 503);
+  const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
+  if (cursor && cursor.length > 2048) return json({ error: "Invalid pagination cursor" }, 400);
+  try {
+    const result = await env.MEDIA_BUCKET.list({
+      prefix: VIDEO_PREFIX, limit: 100, cursor, include: ["customMetadata"]
+    });
+    const items = result.objects
+      .filter((object) => {
+        const key = object.key || "";
+        const leaf = key.startsWith(VIDEO_PREFIX) ? key.slice(VIDEO_PREFIX.length) : "";
+        return leaf && !leaf.includes("/") && VIDEO_CONTENT_TYPES[videoContentTypeFromKey(key)];
+      })
+      .map((object) => ({
+        key: object.key,
+        name: object.customMetadata?.originalName || object.key.slice(VIDEO_PREFIX.length),
+        size: object.size,
+        uploaded: object.uploaded ? new Date(object.uploaded).toISOString() : null,
+        contentType: videoContentTypeFromKey(object.key),
+        url: imageObjectUrl(origin, object.key),
+        managedByCms: object.customMetadata?.source === "content-studio" &&
+          String(object.customMetadata?.uploadedBy || "").toLowerCase() === String(session.login).toLowerCase()
+      }));
+    const nextCursor = result.truncated && result.cursor && result.cursor !== cursor
+      ? result.cursor
+      : null;
+    return json({ items, hasMore: Boolean(nextCursor), nextCursor });
+  } catch {
+    return json({ error: "R2 video inventory could not be loaded" }, 502);
+  }
+}
+
+async function uploadR2Video(request, env, session) {
+  if (!env.MEDIA_BUCKET) return json({ error: "R2 video storage is not configured" }, 503);
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
+    return json({ error: "Request origin validation failed" }, 403);
+  }
+  const declaredType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (!VIDEO_CONTENT_TYPES[declaredType]) return json({ error: "Only MP4 and WebM videos are supported" }, 415);
+  let upload;
+  try {
+    upload = await readVideoStream(request, MAX_VIDEO_BYTES);
+  } catch (error) {
+    const status = error instanceof RangeError ? 413 : 400;
+    return json({ error: error.message || "Video upload could not be read" }, status);
+  }
+  if (detectVideoContentType(upload.prefix) !== declaredType) {
+    try { await upload.stream.cancel("Video signature mismatch"); } catch {}
+    return json({ error: "Video content does not match its declared file type" }, 415);
+  }
+
+  const originalName = sanitizeImageFilename(request.headers.get("X-File-Name") || "video");
+  const extension = VIDEO_CONTENT_TYPES[declaredType];
+  const safeExtension = originalName.toLowerCase().endsWith("." + extension);
+  if (!safeExtension) {
+    try { await upload.stream.cancel("Video extension mismatch"); } catch {}
+    return json({ error: "Filename extension must match the video format" }, 400);
+  }
+  const originUrl = imagePublicOrigin(env);
+  if (!originUrl) {
+    try { await upload.stream.cancel("R2 public media origin is not configured"); } catch {}
+    return json({ error: "R2 public media origin is not configured" }, 503);
+  }
+  const key = VIDEO_PREFIX + originalName;
+  let fixedLength;
+  let pipePromise;
+  let pipeAbortController;
+  try {
+    fixedLength = new FixedLengthStream(upload.contentLength);
+    pipeAbortController = new AbortController();
+    pipePromise = upload.stream.pipeTo(fixedLength.writable, { signal: pipeAbortController.signal });
+    const stored = await env.MEDIA_BUCKET.put(key, fixedLength.readable, {
+      onlyIf: new Headers({ "If-None-Match": "*" }),
+      httpMetadata: {
+        contentType: declaredType,
+        cacheControl: "public, max-age=31536000, immutable"
+      },
+      customMetadata: {
+        originalName,
+        uploadedBy: session.login,
+        source: "content-studio"
+      }
+    });
+    if (!stored) {
+      pipeAbortController.abort("Video filename collision");
+      await pipePromise.catch(() => {});
+      return json({ error: "A video with this filename already exists. Rename the file and retry; existing videos are never overwritten." }, 409);
+    }
+    await pipePromise;
+    return json({
+      uploaded: true,
+      item: {
+        key,
+        name: originalName,
+        size: stored.size || upload.contentLength,
+        uploaded: stored.uploaded ? new Date(stored.uploaded).toISOString() : new Date().toISOString(),
+        contentType: declaredType,
+        url: imageObjectUrl(originUrl, key)
+      }
+    }, 201);
+  } catch {
+    if (pipeAbortController) pipeAbortController.abort("R2 video upload failed");
+    if (pipePromise) await pipePromise.catch(() => {});
+    return json({ error: "R2 video upload failed" }, 502);
+  }
+}
+
+async function handleVideoApi(request, env) {
+  const session = await readSession(request, env);
+  if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
+  if (request.method === "GET") return listR2Videos(request, env, session);
+  if (request.method === "POST") return uploadR2Video(request, env, session);
+  return textResponse("Method not allowed", 405, { Allow: "GET, POST" });
+}
+
 async function handleImageApi(request, env) {
   const session = await readSession(request, env);
   if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
@@ -628,6 +844,7 @@ export default {
     }
     if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
     if (url.pathname === "/api/media/images") return handleImageApi(request, env);
+    if (url.pathname === "/api/media/videos") return handleVideoApi(request, env);
 
     if (url.pathname === "/" && request.method === "GET") return redirect("/admin/", 302);
 

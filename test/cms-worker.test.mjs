@@ -289,8 +289,9 @@ test("R2 image API rejects unsupported methods and requires a valid R2 binding",
     }),
     cmsEnv(bucket)
   );
-  assert.equal(response.status, 405);
+  assert.equal(response.status, 403);
   assert.equal(bucket.writes.length, 0);
+  assert.equal((bucket.deleted || []).length, 0);
 
   const unavailable = await worker.fetch(
     new Request(workerOrigin + "/api/media/images", {

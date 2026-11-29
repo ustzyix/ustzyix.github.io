@@ -236,9 +236,16 @@ export async function uploadR2Files(files, config, root = process.cwd(), runner 
   return uploaded;
 }
 
-export async function downloadR2Files(files, config, root = process.cwd(), runner = runAws) {
+export async function downloadR2Files(
+  files,
+  config,
+  root = process.cwd(),
+  runner = runAws,
+  { allowMissingSha256 = false, writeIntegrityManifest = false } = {}
+) {
   const env = awsEnvironment(config);
   let downloaded = 0;
+  const integrity = [];
   for (const { key, target } of files) {
     const head = runner([
       "s3api", "head-object",
@@ -246,8 +253,17 @@ export async function downloadR2Files(files, config, root = process.cwd(), runne
       "--endpoint-url", config.endpoint, "--output", "json"
     ], env);
     const remote = JSON.parse(head);
-    if (!Number.isSafeInteger(remote.ContentLength) || !/^[a-f0-9]{64}$/i.test(remote.Metadata?.sha256 || "")) {
-      throw new Error(`R2 object ${key} is missing verified size or SHA-256 metadata.`);
+    const remoteSha = typeof remote.Metadata?.sha256 === "string"
+      ? remote.Metadata.sha256.toLowerCase()
+      : "";
+    if (!Number.isSafeInteger(remote.ContentLength) || remote.ContentLength < 0) {
+      throw new Error(`R2 object ${key} is missing a valid ContentLength.`);
+    }
+    if (remoteSha && !/^[a-f0-9]{64}$/.test(remoteSha)) {
+      throw new Error(`R2 object ${key} has malformed SHA-256 metadata.`);
+    }
+    if (!remoteSha && !allowMissingSha256) {
+      throw new Error(`R2 object ${key} is missing SHA-256 metadata (ContentLength=${remote.ContentLength}); refusing an unverified download.`);
     }
 
     await mkdir(path.dirname(target), { recursive: true });
@@ -259,15 +275,35 @@ export async function downloadR2Files(files, config, root = process.cwd(), runne
       ], env);
       const localSize = (await stat(temporary)).size;
       const localHash = await hashFile(temporary);
-      if (localSize !== remote.ContentLength || localHash !== remote.Metadata.sha256) {
-        throw new Error(`R2 download verification failed for ${key}: size or SHA-256 mismatch.`);
+      if (localSize !== remote.ContentLength) {
+        throw new Error(`R2 download verification failed for ${key}: ContentLength mismatch.`);
+      }
+      if (remoteSha && localHash !== remoteSha) {
+        throw new Error(`R2 download verification failed for ${key}: SHA-256 metadata mismatch.`);
       }
       await rename(temporary, target);
+      integrity.push({
+        key,
+        contentLength: localSize,
+        sha256: localHash,
+        remoteSha256: remoteSha || null,
+        verification: remoteSha ? "remote-metadata-sha256-matched" : "downloaded-bytes-sha256"
+      });
       downloaded += 1;
-      console.log(`Verified R2 download: ${key} (${localSize} bytes)`);
+      if (remoteSha) {
+        console.log(`Verified R2 download: ${key} (${localSize} bytes; remote SHA-256 matched)`);
+      } else {
+        console.warn(`R2 integrity warning: ${key} has no SHA-256 metadata; downloaded bytes were size-checked and locally hashed over the read-only transfer.`);
+      }
     } finally {
       await rm(temporary, { force: true });
     }
+  }
+  if (writeIntegrityManifest) {
+    await writeFile(
+      path.join(root, ".r2-source-integrity.json"),
+      JSON.stringify({ schemaVersion: 1, objects: integrity }, null, 2) + "\n"
+    );
   }
   return downloaded;
 }
@@ -287,7 +323,11 @@ async function main() {
       throw new Error(`Missing R2 read-only credentials; ${files.length} manifest source file(s) are absent locally.`);
     }
     console.log(`Downloading ${files.length} missing source file(s) from R2.`);
-    const downloaded = await downloadR2Files(files, config, root);
+    const allowMissingSha256 = process.argv.includes("--allow-missing-sha256");
+    const downloaded = await downloadR2Files(files, config, root, runAws, {
+      allowMissingSha256,
+      writeIntegrityManifest: allowMissingSha256
+    });
     console.log(`R2 download complete: ${downloaded} object(s) verified.`);
     return;
   }

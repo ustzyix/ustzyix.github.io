@@ -34,9 +34,12 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
   if (!Array.isArray(manifest.videos)) throw new Error("MEDIA_MANIFEST.videos must be an array.");
   const listed = new Set(manifest.videos);
   const references = new Map();
+  const detailJsonSha256 = {};
   for (const project of registry.projects || []) {
     if (project?.type !== "gallery") continue;
-    const detail = JSON.parse(await readFile(path.join(root, "data", project.id + ".json"), "utf8"));
+    const detailBytes = await readFile(path.join(root, "data", project.id + ".json"));
+    detailJsonSha256[project.id] = sha256(detailBytes);
+    const detail = JSON.parse(detailBytes);
     if (detail.folder !== "videos") continue;
     for (const item of detail.photos || []) {
       const filename = getFilename(item);
@@ -78,7 +81,8 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
       commit,
       tree,
       projectJsonSha256: sha256(registryBytes),
-      manifestSha256: sha256(manifestBytes)
+      manifestSha256: sha256(manifestBytes),
+      detailJsonSha256
     },
     pipeline: { version: PIPELINE_VERSION, profile: PROFILE },
     run: {

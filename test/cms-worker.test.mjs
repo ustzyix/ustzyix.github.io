@@ -280,7 +280,7 @@ test("R2 deletion requires same-origin request and deletes only CMS-owned object
   assert.deepEqual(bucket.deleted, [key]);
 });
 
-test("R2 image API does not expose deletion and requires a valid R2 binding", async () => {
+test("R2 image API rejects unsupported methods and requires a valid R2 binding", async () => {
   const bucket = makeR2Bucket();
   const response = await worker.fetch(
     new Request(workerOrigin + "/api/media/images", {

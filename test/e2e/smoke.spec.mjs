@@ -177,3 +177,29 @@ test("plays the Motion preview and original video from Cloudflare R2", async ({ 
   });
   expect(seekSucceeded).toBe(true);
 });
+
+for (const projectId of ["archive-01", "videos-01"]) {
+  test(`renders crawler metadata for ${projectId} without executing JavaScript`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto(new URL(`/p/${projectId}/`, baseURL).href);
+
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
+      "content", `https://ustzyix.github.io/p/${projectId}/`
+    );
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      "content", /^https:\/\/ustzyix\.github\.io\//
+    );
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      "content", "summary_large_image"
+    );
+    await expect(page.getByRole("link", { name: /Open .* in ustzyix/ })).toBeVisible();
+    await context.close();
+  });
+
+  test(`redirects human visitors from ${projectId} to the hash route`, async ({ page, baseURL }) => {
+    await page.goto(new URL(`/p/${projectId}/`, baseURL).href);
+    await expect(page).toHaveURL(new RegExp(`/#${projectId}$`));
+    await expect(page.locator(".proj-view:not([hidden]) .card").first()).toBeVisible();
+  });
+}

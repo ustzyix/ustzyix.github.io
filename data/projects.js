@@ -10,7 +10,12 @@ export const GALLERY = {
       title: "Archive",
       sub: "Color Grading",
       year: "2024 — 2026",
-      data: "data/archive-01.js"
+      data: "data/archive-01.js",
+      share: {
+        description: "A curated still-image archive exploring color, light, and atmosphere.",
+        image: "/images/IMG_5755 (2).jpg",
+        imageAlt: "Crimson-toned still from the ustzyix visual archive"
+      }
     },
     {
       id: "videos-01",
@@ -19,7 +24,12 @@ export const GALLERY = {
       title: "Motion",
       sub: "Video Editor",
       year: "2023 — 2026",
-      data: "data/videos-01.js"
+      data: "data/videos-01.js",
+      share: {
+        description: "A motion archive featuring selected video editing and visual experiments.",
+        image: "/videos/posters/008.END_1.webp",
+        imageAlt: "Preview frame from the ustzyix Motion archive"
+      }
     }
   ]
 };

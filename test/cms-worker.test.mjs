@@ -525,6 +525,24 @@ test("R2 video deletion requires an authenticated same-origin CMS-owned object",
     cmsEnv(bucket)
   );
   assert.equal(invalidKey.status, 400);
+
+  const missingObject = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent("videos/missing.mp4"), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(missingObject.status, 404);
+
+  const crossOrigin = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent(key), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: "https://attacker.example", "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(crossOrigin.status, 403);
   assert.deepEqual(bucket.deleted, []);
 });
 

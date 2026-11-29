@@ -39,7 +39,8 @@ jobs:
           python-version: '3.12'
 
       - name: Install Pillow
-        run: python -m pip install --quiet --require-hashes --only-binary=:all: --no-deps -r requirements-media.txt
+        run: |
+          python -m pip install --quiet --require-hashes --only-binary=:all: --no-deps -r requirements-media.txt
 
       - name: Record build toolchain and Python dependency inventory
         run: |

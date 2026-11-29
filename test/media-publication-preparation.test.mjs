@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -78,7 +79,7 @@ test("R2 Preview publication uploads only missing Preview and verifies its remot
   const f = await fixture();
   const objects = new Map();
   const uploadedKeys = [];
-  const runner = async args => {
+  const runner = args => {
     if (args[0] === "s3api" && args[1] === "head-object") {
       const key = args[args.indexOf("--key") + 1];
       const object = objects.get(key);
@@ -98,7 +99,7 @@ test("R2 Preview publication uploads only missing Preview and verifies its remot
       const local = args[2];
       const destination = args[3];
       const key = destination.split("media-assets/")[1];
-      const bytes = await readFile(local);
+      const bytes = readFileSync(local);
       const hash = args[args.indexOf("--metadata") + 1].replace("sha256=", "");
       objects.set(key, { bytes, sha256: hash });
       uploadedKeys.push(key);
@@ -121,7 +122,7 @@ test("R2 Preview publication refuses to overwrite an existing object with differ
   const objects = new Map([["videos/preview/clip.preview.mp4", {
     bytes: Buffer.from("different bytes"), sha256: digest(Buffer.from("different bytes"))
   }]]);
-  const runner = async args => {
+  const runner = args => {
     if (args[0] === "s3api" && args[1] === "head-object") {
       const key = args[args.indexOf("--key") + 1];
       const object = objects.get(key);

@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   applyContentUpdate,
   parseDataModule,
-  serializeDataModule
+  serializeDataModule,
+  validateNewMediaReferences
 } from "../cms/worker/src/content-editor.mjs";
 
 const registrySource = await readFile(new URL("../data/projects.js", import.meta.url), "utf8");
@@ -75,4 +76,38 @@ test("content update rejects unregistered projects, paths, and media type mismat
 test("content parser rejects executable expressions and unsafe object keys", () => {
   assert.throws(() => parseDataModule("export default { value: () => 1 };"));
   assert.throws(() => parseDataModule('export default {"__proto__": {"admin": true}};'));
+});
+
+
+test("new media references must exist in the matching R2 folder", async () => {
+  const checked = [];
+  const bucket = {
+    async head(key) {
+      checked.push(key);
+      return key === "images/new-upload.jpg" ? { key } : null;
+    }
+  };
+  const existing = [{ file: "existing.jpg", title: "Existing" }];
+  const next = [
+    { file: "existing.jpg", title: "Existing" },
+    { file: "new-upload.jpg", title: "New upload" }
+  ];
+  assert.equal(await validateNewMediaReferences(existing, next, "images", bucket), true);
+  assert.deepEqual(checked, ["images/new-upload.jpg"]);
+  await assert.rejects(
+    validateNewMediaReferences(existing, [...next, { file: "missing.jpg", title: "Missing" }], "images", bucket),
+    /R2 media object not found/
+  );
+});
+
+test("new media reference validation rejects paths and mismatched folders", async () => {
+  const bucket = { async head() { return { key: "unused" }; } };
+  await assert.rejects(
+    validateNewMediaReferences([], [{ file: "../escape.jpg", title: "Bad" }], "images", bucket),
+    /invalid filename/
+  );
+  await assert.rejects(
+    validateNewMediaReferences([], [{ file: "clip.mp4", title: "Wrong type" }], "images", bucket),
+    /invalid filename/
+  );
 });

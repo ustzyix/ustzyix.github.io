@@ -7,6 +7,8 @@ Phase 5 adds structured editing for the registered project data modules and a Gi
 - Authenticated Content Editor reads the current main snapshot.
 - The editor supports project title, subtitle, year, and the project's photos records.
 - Media records are edited as JSON data, not executable JavaScript.
+- The editor can select an existing uploaded object from the Image Manager or Video Manager and inserts the exact R2 key filename into the project record.
+- Before publishing, the Worker checks that every newly added media reference exists in the matching R2 folder (`images/` or `videos/`). Existing references are retained without requiring a new upload.
 - The Worker parses a restricted JavaScript data-module format and validates project paths, filenames, media extensions, field sizes, and list limits.
 - Publishing creates a dedicated branch, one commit containing the updated data/projects.js and selected data/<project-id>.js, and a Draft Pull Request against main.
 - No direct write to main, no automatic merge, no automatic Worker deployment, and no R2 object mutation are part of this phase.
@@ -61,7 +63,7 @@ The parser accepts only object/array literals, strings, finite numbers, booleans
 
 Function calls, expressions, imports, templates, duplicate keys, prototype-related keys, and unsupported syntax are rejected. The serializer writes JSON-compatible values back as a JavaScript data module.
 
-The editor currently targets the existing registered projects whose data paths follow data/<project-id>.js. It edits project metadata and photos entries while preserving other top-level project detail fields. It does not edit arbitrary repository files, generated manifests, generated thumbnails, video derivatives, or site templates.
+The editor currently targets the existing registered projects whose data paths follow data/<project-id>.js. It edits project metadata and photos entries while preserving other top-level project detail fields. Newly added media filenames must resolve to existing R2 objects, so a CMS upload can be attached to a project before the content change is proposed. It does not edit arbitrary repository files, generated manifests, generated thumbnails, video derivatives, or site templates.
 
 ## Validation and safety
 

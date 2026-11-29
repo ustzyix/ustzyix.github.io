@@ -115,6 +115,14 @@
               <label class="field-label">Subtitle<input id="content-sub-input" type="text" maxlength="160"/></label>
               <label class="field-label">Year<input id="content-year-input" type="text" maxlength="80"/></label>
             </div>
+            <div class="content-media-picker">
+              <label class="field-label" for="content-media-select">Add media from R2</label>
+              <div class="content-media-controls">
+                <select id="content-media-select" class="content-select"><option value="">Select an R2 object…</option></select>
+                <button class="text-button" id="add-content-media-button" type="button">Add to project</button>
+              </div>
+              <p class="r2-help">Choose an uploaded R2 image or video. Content Studio inserts the exact stored object filename into the project data; the live site resolves it using the configured R2 media origin.</p>
+            </div>
             <label class="field-label" for="content-photos-json">Media entries (JSON)</label>
             <textarea id="content-photos-json" class="content-json-editor" rows="18" spellcheck="false" aria-describedby="content-json-help"></textarea>
             <p class="r2-help" id="content-json-help">Edit the photos array as JSON. Each entry needs a filename and title. Filenames must match the selected project's media type. No JavaScript execution is accepted.</p>

@@ -28,7 +28,10 @@ export async function generateMedia({ root = process.cwd(), planPath = "media-pl
     const posterCache = path.join(root, cacheDir, item.idempotencyKey + ".webp");
     let reused = await nonEmpty(previewCache) && await nonEmpty(posterCache);
     if (reused) {
-      try { run("ffmpeg", ["-hide_banner", "-v", "error", "-i", previewCache, "-f", "null", "-"]); }
+      try {
+        run("ffmpeg", ["-hide_banner", "-v", "error", "-i", previewCache, "-f", "null", "-"]);
+        run("ffmpeg", ["-hide_banner", "-v", "error", "-i", posterCache, "-f", "null", "-"]);
+      }
       catch { reused = false; }
     }
     if (!reused) {

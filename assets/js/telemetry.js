@@ -1,7 +1,7 @@
 /* Privacy-first, opt-in runtime diagnostics. No identifiers, URLs, cookies, or persistence. */
 const config = document.querySelector('meta[name="client-telemetry"]');
 const PROJECT_IDS = new Set(["archive-01", "videos-01"]);
-const ENDPOINT = "/__telemetry/v1/events";
+const ENDPOINT = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev/__telemetry/v1/events";
 const MAX_QUEUE = 20;
 const BATCH_SIZE = 10;
 const queue = [];

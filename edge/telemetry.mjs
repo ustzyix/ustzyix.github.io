@@ -20,6 +20,8 @@ function safeEqual(a, b) {
 
 function validEvent(event) {
   if (!event || typeof event !== "object" || Array.isArray(event)) return false;
+  const keys = Object.keys(event);
+  if (keys.length !== 4 || !["type", "projectId", "metric", "value"].every((key) => keys.includes(key))) return false;
   if (!EVENT_TYPES.has(event.type) || !PROJECT_IDS.has(event.projectId)) return false;
   if (typeof event.metric !== "string" || !METRICS.has(event.metric)) return false;
   if (event.type === "web_vital") {

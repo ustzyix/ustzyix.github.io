@@ -8,9 +8,9 @@ import {
   validateNewMediaReferences
 } from "../cms/worker/src/content-editor.mjs";
 
-const registrySource = await readFile(new URL("../data/projects.js", import.meta.url), "utf8");
-const archiveSource = await readFile(new URL("../data/archive-01.js", import.meta.url), "utf8");
-const videoSource = await readFile(new URL("../data/videos-01.js", import.meta.url), "utf8");
+const registrySource = await readFile(new URL("../data/projects.json", import.meta.url), "utf8");
+const archiveSource = await readFile(new URL("../data/archive-01.json", import.meta.url), "utf8");
+const videoSource = await readFile(new URL("../data/videos-01.json", import.meta.url), "utf8");
 
 test("content parser reads the current project registry and project data modules", () => {
   const registry = parseDataModule(registrySource);

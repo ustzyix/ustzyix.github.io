@@ -176,7 +176,9 @@ test("plays the Motion preview and original video from Cloudflare R2", async ({ 
     return Math.abs(video.currentTime - target) < 0.75;
   });
   expect(seekSucceeded).toBe(true);
-});for (const projectId of ["archive-01", "videos-01"]) {
+});
+
+for (const projectId of ["archive-01", "videos-01"]) {
   test(`renders crawler metadata for ${projectId} without executing JavaScript`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();

@@ -33,14 +33,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Artifact run ID must be numeric."; exit 1; }
-          run_json="$(gh run view "$ARTIFACT_RUN_ID" --json workflowName,headBranch,headSha,conclusion)"
+          run_json="$(gh run view "$ARTIFACT_RUN_ID" --json workflowName,headBranch,headSha,jobs)"
           workflow_name="$(jq -r '.workflowName' <<< "$run_json")"
           source_branch="$(jq -r '.headBranch' <<< "$run_json")"
-          conclusion="$(jq -r '.conclusion' <<< "$run_json")"
           source_sha="$(jq -r '.headSha' <<< "$run_json")"
           [[ "$workflow_name" == "Media Lifecycle Orchestrator" ]] || { echo "::error::Selected run is not Media Lifecycle Orchestrator."; exit 1; }
           [[ "$source_branch" == "$GITHUB_REF_NAME" ]] || { echo "::error::Artifact run branch differs from candidate branch."; exit 1; }
-          [[ "$conclusion" == "success" ]] || { echo "::error::Artifact run did not succeed."; exit 1; }
+          for required_job in resolve-source validate-source prepare-media generate-media verify-artifact attest-artifact artifact-ready; do
+            job_result="$(jq -r --arg name "$required_job" '.jobs[] | select(.name == $name) | .conclusion' <<< "$run_json" | head -n 1)"
+            [[ "$job_result" == "success" ]] || { echo "::error::Required artifact job $required_job did not succeed (result=$job_result)."; exit 1; }
+          done
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
           echo "Verified artifact run $ARTIFACT_RUN_ID from $source_branch ($source_sha)."
 
@@ -137,8 +139,8 @@ jobs:
           for attempt in $(seq 1 30); do
             gate_run="$(gh run list --workflow media-lifecycle.yml --branch "$GITHUB_REF_NAME" \
               --event workflow_dispatch --limit 10 \
-              --json databaseId,headSha,status --jq \
-              '[.[] | select(.headSha == env.CANDIDATE_SHA)] | .[0].databaseId // empty')"
+              --json databaseId,headSha,status | \
+              jq -r --arg sha "$CANDIDATE_SHA" '[.[] | select(.headSha == $sha)][0].databaseId // empty')"
             [[ -n "$gate_run" ]] && break
             sleep 5
           done

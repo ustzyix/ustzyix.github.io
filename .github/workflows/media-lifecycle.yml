@@ -3,12 +3,19 @@ name: Media Lifecycle Orchestrator
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    branches:
+      - phase-3b/media-readiness-validators
+      - phase-3c/media-lifecycle-orchestrator
+      - phase-3d/manifest-source-sync
     paths:
       - 'data/projects.json'
       - 'data/videos-*.json'
       - 'data/thumbs.js'
       - 'data/media-storage.js'
       - 'videos/**'
+      - '.github/workflows/media-lifecycle.yml'
+      - 'scripts/media-publishing-gate.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
   workflow_dispatch:
     inputs:
       force_rebuild:

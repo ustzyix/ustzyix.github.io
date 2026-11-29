@@ -1,6 +1,17 @@
 name: Media Lifecycle Orchestrator Tests
 
 on:
+  push:
+    branches:
+      - phase-3c/media-lifecycle-orchestrator
+    paths:
+      - '.github/workflows/media-lifecycle.yml'
+      - '.github/workflows/media-lifecycle-tests.yml'
+      - 'scripts/media-plan.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
+      - 'scripts/validate-media-lifecycle.mjs'
+      - 'test/media-lifecycle-orchestrator.test.mjs'
+      - 'test/media-lifecycle-validator.test.mjs'
   pull_request:
     branches:
       - phase-3b/media-readiness-validators

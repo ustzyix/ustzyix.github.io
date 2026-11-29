@@ -149,3 +149,11 @@ test("Publication Preparation workflow is manual, candidate-only, attested, and 
   assert.ok(!workflow.includes("wrangler deploy"));
   assert.ok(!workflow.includes("deploy-pages"));
 });
+
+test("Publishing Gate verifies the actual GitHub Pages workflow build type and fails closed", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/media-lifecycle.yml", import.meta.url), "utf8");
+  assert.ok(workflow.includes("pages: read"));
+  assert.ok(workflow.includes("gh api \"repos/$GITHUB_REPOSITORY/pages\" --jq '.build_type'"));
+  assert.ok(workflow.includes('[[ "$PAGES_BUILD_TYPE" != "workflow" ]]'));
+  assert.ok(!workflow.includes("vars.PAGES_DEPLOYMENT_MODE"));
+});

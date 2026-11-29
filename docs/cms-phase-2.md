@@ -14,9 +14,9 @@ Phase 2 moves the dashboard UI behind a dedicated Cloudflare Worker named `ustzy
 
 The Worker uses the GitHub OAuth web application flow with the minimum `read:user` scope.
 
-1. The Worker creates a cryptographically random OAuth `state` and signs it with HMAC.
+1. The Worker creates a cryptographically random OAuth `state` and PKCE verifier, derives an S256 challenge, and signs the state/verifier tuple with HMAC.
 2. The state cookie is `Secure`, `HttpOnly`, `SameSite=Lax`, host-only, and expires after 10 minutes.
-3. The callback exchanges the authorization code server-side and requests `GET https://api.github.com/user`.
+3. The callback validates the state cookie and exchanges the authorization code plus PKCE verifier server-side, then requests `GET https://api.github.com/user`.
 4. The Worker checks the verified GitHub login against the single `CMS_ALLOWED_GITHUB_LOGIN` allowlist value.
 5. Only the allowlisted account receives an HMAC-signed, eight-hour, `Secure`, `HttpOnly`, `SameSite=Lax` session cookie.
 6. The GitHub OAuth access token is never returned to the browser or stored in the session.

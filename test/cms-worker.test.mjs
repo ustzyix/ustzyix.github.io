@@ -59,6 +59,8 @@ test("Worker protects dashboard assets and exposes no mutation or upload routes"
   assert.match(workerSource, /isAllowedGithubUser\(profile, env\.CMS_ALLOWED_GITHUB_LOGIN, env\.CMS_ALLOWED_GITHUB_USER_ID\)/);
   assert.match(workerSource, /String\(session\.sub\) !== String\(env\.CMS_ALLOWED_GITHUB_USER_ID\)/);
   assert.match(workerSource, /env\.ASSETS\.fetch\(assetRequest\)/);
+  assert.match(workerSource, /code_challenge_method", "S256"/);
+  assert.match(workerSource, /code_verifier: parts\[2\]/);
   assert.match(workerSource, /\/auth\/callback/);
   assert.match(workerSource, /\/auth\/logout/);
   assert.doesNotMatch(workerSource, /\/api\/upload|\/api\/delete|\/api\/publish|TELEMETRY_DB|R2_BUCKET/);

@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createMediaPlan } from "../scripts/media-plan.mjs";
+import { validateSourceLock } from "../scripts/validate-media-lifecycle.mjs";
 
 test("Media Plan locks JSON and Manifest inputs and derives stable per-media idempotency", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "media-plan-"));
@@ -55,4 +58,40 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
   assert.ok(!source.includes("upload-all"));
   assert.ok(!source.includes("git push"));
   assert.ok(!source.includes("wrangler deploy"));
+});
+
+test("Source Lock verifies commit, tree, registry, Manifest, and each Gallery detail digest", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "source-lock-"));
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  try {
+    await mkdir(path.join(root, "data"), { recursive: true });
+    const registry = JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] });
+    const detail = JSON.stringify({ folder: "videos", photos: [] });
+    const manifest = 'export const MEDIA_MANIFEST = {"videos":[]};\\n';
+    await writeFile(path.join(root, "data/projects.json"), registry);
+    await writeFile(path.join(root, "data/videos-01.json"), detail);
+    await writeFile(path.join(root, "data/thumbs.js"), manifest);
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["config", "user.email", "test@example.invalid"], { cwd: root });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
+    execFileSync("git", ["add", "data"], { cwd: root });
+    execFileSync("git", ["commit", "-qm", "fixture"], { cwd: root });
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: root, encoding: "utf8" }).trim();
+    const plan = {
+      schemaVersion: 1,
+      source: {
+        repository: "owner/repo", commit, tree,
+        projectJsonSha256: digest(registry), manifestSha256: digest(manifest),
+        detailJsonSha256: { "videos-01": digest(detail) }
+      },
+      pipeline: { version: "1.0.0" }, run: { id: 1, attempt: 1 }
+    };
+    await writeFile(path.join(root, "media-plan.json"), JSON.stringify(plan));
+    const valid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
+    assert.deepEqual(valid.errors, []);
+    await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({ folder: "videos", photos: [{ file: "changed.mp4" }] }));
+    const invalid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
+    assert.ok(invalid.errors.some(value => value.includes("videos-01.json SHA-256 mismatch")));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

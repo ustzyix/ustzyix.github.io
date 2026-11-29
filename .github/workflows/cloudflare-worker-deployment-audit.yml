@@ -54,13 +54,13 @@ jobs:
           echo "Latest deployment (first item is actively serving traffic):"
           jq -r '
             .result.deployments[0] |
-            "deployment_id=(.id)",
-            "created_on=(.created_on)",
-            "source=(.source)",
-            "strategy=(.strategy)",
-            "versions=((.versions // []) | map("\(.version_id):\(.percentage)%") | join(", "))",
-            "message=(.annotations["workers/message"] // "not provided")",
-            "triggered_by=(.annotations["workers/triggered_by"] // "not provided")"
+            "deployment_id=" + .id,
+            "created_on=" + .created_on,
+            "source=" + .source,
+            "strategy=" + .strategy,
+            "versions=" + ((.versions // []) | map(.version_id + ":" + (.percentage | tostring) + "%") | join(", ")),
+            "message=" + (.annotations["workers/message"] // "not provided"),
+            "triggered_by=" + (.annotations["workers/triggered_by"] // "not provided")
           ' "$response"
 
           echo "::notice::Read-only deployment metadata retrieved. This audit does not verify the deployed bundle against a Git commit and does not inspect historical Observability logs."

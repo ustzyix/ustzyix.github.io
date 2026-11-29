@@ -22,7 +22,7 @@ test("content parser reads the current project registry and project data modules
   assert.equal(archive.value.photos.length, 5);
   assert.equal(videos.mode, "default");
   assert.equal(videos.value.folder, "videos");
-  assert.equal(videos.value.photos.length, 3);
+  assert.equal(videos.value.photos.length, 4);
 });
 
 test("content serializer produces round-trippable JavaScript data modules", () => {

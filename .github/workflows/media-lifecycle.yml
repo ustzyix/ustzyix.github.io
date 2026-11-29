@@ -4,15 +4,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
-      - '.github/workflows/media-lifecycle.yml'
       - 'data/projects.json'
       - 'data/videos-*.json'
       - 'data/thumbs.js'
       - 'data/media-storage.js'
-      - 'schemas/**'
-      - 'scripts/media-plan.mjs'
-      - 'scripts/media-lifecycle-generate.mjs'
-      - 'scripts/validate-media-lifecycle.mjs'
       - 'videos/**'
   workflow_dispatch:
     inputs:

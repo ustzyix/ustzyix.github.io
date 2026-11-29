@@ -38,6 +38,8 @@ jobs:
           python scripts/generate-og-images.py
           node scripts/generate-og-stubs.mjs
       - name: Commit generated images to the feature branch
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -48,4 +50,5 @@ jobs:
             exit 0
           fi
           git commit -m "chore: generate 1200x630 Open Graph images"
+          gh auth setup-git
           git push

@@ -1,0 +1,86 @@
+const PROJECT_IDS = new Set(["archive-01", "videos-01"]);
+const EVENT_TYPES = new Set(["runtime_error", "unhandled_rejection", "media_error", "project_load_error", "web_vital"]);
+const METRICS = new Set(["", "LCP", "CLS", "INP"]);
+const MAX_BODY_BYTES = 8192;
+const MAX_EVENTS = 10;
+
+function response(status, payload, headers = {}) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers }
+  });
+}
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function validEvent(event) {
+  if (!event || typeof event !== "object" || Array.isArray(event)) return false;
+  if (!EVENT_TYPES.has(event.type) || !PROJECT_IDS.has(event.projectId)) return false;
+  if (typeof event.metric !== "string" || !METRICS.has(event.metric)) return false;
+  if (event.type === "web_vital") {
+    return event.metric !== "" && Number.isFinite(event.value) && event.value >= 0 && event.value <= 120000;
+  }
+  return event.metric === "" && event.value === 0;
+}
+
+async function rateLimit(request, env) {
+  if (!env.RATE_LIMITER?.limit) return false;
+  const ip = request.headers.get("CF-Connecting-IP") || "anonymous";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+  const key = [...new Uint8Array(digest)].slice(0, 16).map((v) => v.toString(16).padStart(2, "0")).join("");
+  const result = await env.RATE_LIMITER.limit({ key });
+  return result.success;
+}
+
+export async function handleTelemetryRequest(request, env) {
+  const url = new URL(request.url);
+  if (url.pathname === "/__telemetry/v1/events" && request.method === "POST") {
+    if (request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return response(403, { error: "origin_not_allowed" });
+    const length = Number(request.headers.get("Content-Length") || 0);
+    if (length > MAX_BODY_BYTES) return response(413, { error: "payload_too_large" });
+    if (!env.TELEMETRY_DB || !env.RATE_LIMITER?.limit) return response(503, { error: "collector_not_configured" });
+    let allowed = false;
+    try { allowed = await rateLimit(request, env); } catch { return response(503, { error: "rate_limit_unavailable" }); }
+    if (!allowed) return response(429, { error: "rate_limited" });
+    let payload;
+    try {
+      const text = await request.text();
+      if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return response(413, { error: "payload_too_large" });
+      payload = JSON.parse(text);
+    } catch { return response(400, { error: "invalid_json" }); }
+    if (!payload || !Array.isArray(payload.events) || payload.events.length < 1 || payload.events.length > MAX_EVENTS || !payload.events.every(validEvent)) {
+      return response(400, { error: "invalid_events" });
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const statements = payload.events.map((event) => env.TELEMETRY_DB.prepare(
+      "INSERT INTO telemetry_daily (day, project_id, event_type, metric_name, event_count, value_sum, value_min, value_max) VALUES (?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(day, project_id, event_type, metric_name) DO UPDATE SET event_count = event_count + 1, value_sum = value_sum + excluded.value_sum, value_min = MIN(value_min, excluded.value_min), value_max = MAX(value_max, excluded.value_max)"
+    ).bind(day, event.projectId, event.type, event.metric, event.value, event.value, event.value));
+    try {
+      await env.TELEMETRY_DB.batch(statements);
+      return response(202, { accepted: payload.events.length });
+    } catch {
+      return response(503, { error: "storage_unavailable" });
+    }
+  }
+
+  if (url.pathname === "/__telemetry/v1/summary" && request.method === "GET") {
+    const token = request.headers.get("Authorization") || "";
+    if (!env.TELEMETRY_ADMIN_TOKEN || !safeEqual(token, `Bearer ${env.TELEMETRY_ADMIN_TOKEN}`)) return response(401, { error: "unauthorized" });
+    if (!env.TELEMETRY_DB) return response(503, { error: "collector_not_configured" });
+    try {
+      const result = await env.TELEMETRY_DB.prepare(
+        "SELECT day, project_id, event_type, metric_name, event_count, value_sum, value_min, value_max FROM telemetry_daily WHERE day >= date('now', '-30 days') ORDER BY day DESC, project_id, event_type"
+      ).all();
+      return response(200, { days: 30, rows: result.results || [] });
+    } catch {
+      return response(503, { error: "storage_unavailable" });
+    }
+  }
+
+  return response(404, { error: "not_found" });
+}

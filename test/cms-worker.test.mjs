@@ -525,7 +525,7 @@ test("R2 video upload rejects invalid signatures and files above the configured 
       headers: {
         Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1",
         "X-File-Name": "not-video.mp4", "Content-Type": "video/mp4",
-        "Content-Length": "16"
+        "Content-Length": "24"
       },
       body: new TextEncoder().encode("<html>not a video</html>")
     }),

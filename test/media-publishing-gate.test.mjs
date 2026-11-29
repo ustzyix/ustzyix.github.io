@@ -43,13 +43,13 @@ test("R2 gate verifies Original and Preview using read-only HEAD metadata", asyn
   };
   const result = await verifyR2Media({
     config, runner,
-    plan: { items: [{
+    plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
       id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
       originalSha256: digest(original),
       r2Integrity: { contentLength: original.length },
       previewKey: "videos/preview/clip.preview.mp4"
     }] },
-    outputs: { items: [{
+    outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{
       id: "videos-01:clip.mp4", previewSha256: digest(preview),
       previewSize: preview.length
     }] }
@@ -87,13 +87,13 @@ test("R2 gate downloads and hashes read-only when SHA metadata is absent", async
   };
   const result = await verifyR2Media({
     config, runner,
-    plan: { items: [{
+    plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
       id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
       originalSha256: digest(original),
       r2Integrity: { contentLength: original.length },
       previewKey: "videos/preview/clip.preview.mp4"
     }] },
-    outputs: { items: [{
+    outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{
       id: "videos-01:clip.mp4", previewSha256: digest(preview),
       previewSize: preview.length
     }] }
@@ -127,12 +127,12 @@ test("R2 gate fails closed when remote bytes do not match the locked Original ha
   };
   await assert.rejects(() => verifyR2Media({
     config, runner,
-    plan: { items: [{
+    plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
       id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
       originalSha256: digest(original), r2Integrity: { contentLength: wrong.length },
       previewKey: "videos/preview/clip.preview.mp4"
     }] },
-    outputs: { items: [{
+    outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{
       id: "videos-01:clip.mp4", previewSha256: digest(preview), previewSize: preview.length
     }] }
   }), /Read-only R2 byte verification failed/);
@@ -207,7 +207,7 @@ test("Runtime gate rejects a preview reference that resolves to the Original", a
       'export const MEDIA_STORAGE_BASE_URL = "https://media.example.test/";\n'
     );
     await assert.rejects(() => validateRuntimeReferences({
-      root, plan: { items: [{ originalKey: "videos/clip.mp4" }] }
+      root, plan: { items: [{ originalKey: "videos/clip.mp4", previewKey: "videos/preview/clip.preview.mp4", posterPath: "videos/posters/clip.webp" }] }
     }), /Runtime Reference Validation failed/);
   } finally {
     await rm(root, { recursive: true, force: true });

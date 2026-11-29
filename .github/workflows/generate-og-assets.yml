@@ -32,14 +32,16 @@ jobs:
           python-version: "3.12"
       - name: Install pinned image dependency
         run: python -m pip install --require-hashes -r requirements-media.txt
-      - name: Generate social preview JPEGs
-        run: python scripts/generate-og-images.py
+      - name: Generate social preview JPEGs and crawler stubs
+        run: |
+          python scripts/generate-og-images.py
+          node scripts/generate-og-stubs.mjs
       - name: Commit generated images to the feature branch
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add og/*.jpg
+          git add og/*.jpg p/*/index.html
           if git diff --cached --quiet; then
             echo "OG images are already current."
             exit 0

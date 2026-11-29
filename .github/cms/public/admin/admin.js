@@ -1,7 +1,7 @@
 import { GALLERY } from "../data/projects.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { projects: [], media: [], activeProject: null, view: "overview" };
+const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, activeProject: null, view: "overview" };
 
 async function requireSession() {
   const response = await fetch("/auth/session", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
@@ -110,6 +110,99 @@ function renderMedia(target, items) {
   target.innerHTML = items.map(mediaRow).join("");
   bindImageFallbacks(target);
 }
+
+function formatBytes(value) {
+  const bytes = Number(value) || 0;
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+function renderR2Images() {
+  const target = $("#r2-image-grid");
+  target.innerHTML = state.r2Images.map((item) => `
+    <article class="r2-image-card">
+      <a class="r2-image-preview" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+        <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" loading="lazy"/>
+      </a>
+      <div class="r2-image-meta">
+        <strong>${escapeHtml(item.name)}</strong>
+        <span>${formatBytes(item.size)} · ${escapeHtml(item.key)}</span>
+      </div>
+    </article>`).join("");
+  bindImageFallbacks(target);
+  $("#r2-image-empty").hidden = state.r2Images.length > 0;
+  $("#load-more-images").hidden = !state.r2HasMore;
+}
+async function loadR2Images({ append = false } = {}) {
+  if (state.r2Loading) return;
+  state.r2Loading = true;
+  $("#image-upload-status").textContent = "Loading R2 image inventory…";
+  try {
+    const endpoint = new URL("/api/media/images", location.origin);
+    if (append && state.r2Cursor) endpoint.searchParams.set("cursor", state.r2Cursor);
+    const response = await fetch(endpoint, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "R2 image inventory could not be loaded");
+    state.r2Images = append ? state.r2Images.concat(result.items || []) : (result.items || []);
+    state.r2Cursor = result.nextCursor || null;
+    state.r2HasMore = Boolean(result.hasMore);
+    renderR2Images();
+    $("#image-upload-status").textContent = state.r2Images.length + " image object(s) in R2";
+  } catch (error) {
+    $("#image-upload-status").textContent = error.message || "R2 image inventory could not be loaded";
+  } finally {
+    state.r2Loading = false;
+  }
+}
+async function uploadImage(file) {
+  const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
+  if (!file || !allowed.includes(file.type)) {
+    $("#image-upload-status").textContent = "Choose a JPG, PNG, WebP, GIF or AVIF image.";
+    return;
+  }
+  if (file.size < 1 || file.size > 10 * 1024 * 1024) {
+    $("#image-upload-status").textContent = "Image must be between 1 byte and 10 MB.";
+    return;
+  }
+  const button = $("#upload-image-button");
+  button.disabled = true;
+  $("#image-upload-status").textContent = "Uploading " + file.name + "…";
+  try {
+    const response = await fetch("/api/media/images", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": file.type,
+        "X-File-Name": file.name,
+        "X-CMS-Request": "1"
+      },
+      body: file
+    });
+    const result = await response.json();
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    if (!response.ok) throw new Error(result.error || "Image upload failed");
+    $("#image-upload-status").textContent = "Uploaded " + result.item.name + " to R2.";
+    state.r2Cursor = null;
+    await loadR2Images();
+  } catch (error) {
+    $("#image-upload-status").textContent = error.message || "Image upload failed";
+  } finally {
+    button.disabled = false;
+    $("#image-file-input").value = "";
+  }
+}
+
 function render() {
   renderStats();
   renderProjectCards($("#overview-projects"), state.projects);
@@ -169,14 +262,21 @@ document.querySelectorAll("[data-go]").forEach((button) => {
 $("#project-search").addEventListener("input", render);
 $("#media-search").addEventListener("input", render);
 $("#back-projects").addEventListener("click", () => setView("projects"));
+$("#upload-image-button").addEventListener("click", () => $("#image-file-input").click());
+$("#image-file-input").addEventListener("change", (event) => uploadImage(event.target.files?.[0]));
+$("#load-more-images").addEventListener("click", () => loadR2Images({ append: true }));
 $("#refresh-button").addEventListener("click", async () => {
   $("#refresh-button").disabled = true;
   $("#status-message").textContent = "Reloading project data";
   await loadProjects();
+  await loadR2Images();
   $("#refresh-button").disabled = false;
   $("#status-message").textContent = "Project data reloaded";
 });
-requireSession().then(loadProjects).catch(() => {
+requireSession().then(async () => {
+  await loadProjects();
+  await loadR2Images();
+}).catch(() => {
   $("#status-message").textContent = "Project data could not be loaded";
   $("#overview-projects").innerHTML = '<p class="empty-state">Unable to load project registry. Check the repository data modules.</p>';
 });

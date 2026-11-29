@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateCspPolicy } from "../scripts/csp-policy.mjs";
 
+const API_ORIGIN = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev";
 const validPolicy = [
   "default-src 'self'",
   "script-src 'self'",
@@ -11,7 +12,7 @@ const validPolicy = [
   "img-src 'self' data: blob: https://*.r2.dev",
   "media-src 'self' blob: https://*.r2.dev",
   "frame-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' " + API_ORIGIN,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'"
@@ -26,6 +27,13 @@ test("rejects unreviewed wildcard and broad scheme sources", () => {
     const policy = validPolicy.replace("script-src 'self'", "script-src 'self' " + source);
     assert.ok(validateCspPolicy(policy).some((error) => error.includes("unapproved source")), source);
   }
+});
+
+test("allows the exact Worker API origin only in connect-src", () => {
+  const unapproved = validPolicy.replace(API_ORIGIN, "https://other.example.workers.dev");
+  assert.ok(validateCspPolicy(unapproved).some((error) => error.includes("connect-src")));
+  const wrongDirective = validPolicy.replace("connect-src 'self' " + API_ORIGIN, "script-src 'self' " + API_ORIGIN + "; connect-src 'self'");
+  assert.ok(validateCspPolicy(wrongDirective).some((error) => error.includes("script-src")));
 });
 
 test("allows R2 development origin only for image and media directives", () => {

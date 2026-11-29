@@ -3,12 +3,59 @@ const EVENT_TYPES = new Set(["runtime_error", "unhandled_rejection", "media_erro
 const METRICS = new Set(["", "LCP", "CLS", "INP"]);
 const MAX_BODY_BYTES = 8192;
 const MAX_EVENTS = 10;
+const ALLOWED_BROWSER_ORIGIN = "https://ustzyix.github.io";
 export const TELEMETRY_RETENTION_DAYS = 90;
+
+function corsHeaders(origin) {
+  const headers = { "Vary": "Origin" };
+  if (origin === ALLOWED_BROWSER_ORIGIN) {
+    headers["Access-Control-Allow-Origin"] = ALLOWED_BROWSER_ORIGIN;
+  }
+  return headers;
+}
 
 function response(status, payload, headers = {}) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers }
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      ...headers
+    }
+  });
+}
+
+function preflightResponse(request, url) {
+  const origin = request.headers.get("Origin");
+  const requestedMethod = request.headers.get("Access-Control-Request-Method") || "";
+  const requestedHeaders = (request.headers.get("Access-Control-Request-Headers") || "")
+    .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const policy = url.pathname === "/__telemetry/v1/events"
+    ? { method: "POST", headers: new Set(["content-type"]) }
+    : url.pathname === "/__telemetry/v1/summary"
+      ? { method: "GET", headers: new Set(["authorization"]) }
+      : null;
+
+  if (
+    origin !== ALLOWED_BROWSER_ORIGIN ||
+    !policy ||
+    requestedMethod !== policy.method ||
+    requestedHeaders.some((header) => !policy.headers.has(header))
+  ) {
+    return response(403, { error: "preflight_not_allowed" }, corsHeaders(origin));
+  }
+
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...corsHeaders(origin),
+      "Access-Control-Allow-Methods": policy.method,
+      "Access-Control-Allow-Headers": [...policy.headers].join(", "),
+      "Access-Control-Max-Age": "600",
+      "Vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+      "Cache-Control": "no-store"
+    }
   });
 }
 
@@ -77,22 +124,29 @@ async function rateLimit(request, env) {
 
 export async function handleTelemetryRequest(request, env) {
   const url = new URL(request.url);
+  const origin = request.headers.get("Origin");
+
+  if (request.method === "OPTIONS") return preflightResponse(request, url);
+  if (origin && origin !== ALLOWED_BROWSER_ORIGIN) {
+    return response(403, { error: "origin_not_allowed" }, corsHeaders(origin));
+  }
+
+  const cors = corsHeaders(origin);
   if (url.pathname === "/__telemetry/v1/events" && request.method === "POST") {
-    if (request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return response(403, { error: "origin_not_allowed" });
     const length = Number(request.headers.get("Content-Length") || 0);
-    if (length > MAX_BODY_BYTES) return response(413, { error: "payload_too_large" });
-    if (!env.TELEMETRY_DB || !env.RATE_LIMITER?.limit) return response(503, { error: "collector_not_configured" });
+    if (length > MAX_BODY_BYTES) return response(413, { error: "payload_too_large" }, cors);
+    if (!env.TELEMETRY_DB || !env.RATE_LIMITER?.limit) return response(503, { error: "collector_not_configured" }, cors);
     let allowed = false;
-    try { allowed = await rateLimit(request, env); } catch { return response(503, { error: "rate_limit_unavailable" }); }
-    if (!allowed) return response(429, { error: "rate_limited" });
+    try { allowed = await rateLimit(request, env); } catch { return response(503, { error: "rate_limit_unavailable" }, cors); }
+    if (!allowed) return response(429, { error: "rate_limited" }, cors);
     let payload;
     try {
       const text = await readBoundedBody(request);
-      if (text === null) return response(413, { error: "payload_too_large" });
+      if (text === null) return response(413, { error: "payload_too_large" }, cors);
       payload = JSON.parse(text);
-    } catch { return response(400, { error: "invalid_json" }); }
+    } catch { return response(400, { error: "invalid_json" }, cors); }
     if (!payload || !Array.isArray(payload.events) || payload.events.length < 1 || payload.events.length > MAX_EVENTS || !payload.events.every(validEvent)) {
-      return response(400, { error: "invalid_events" });
+      return response(400, { error: "invalid_events" }, cors);
     }
     const day = new Date().toISOString().slice(0, 10);
     const statements = payload.events.map((event) => env.TELEMETRY_DB.prepare(
@@ -100,25 +154,25 @@ export async function handleTelemetryRequest(request, env) {
     ).bind(day, event.projectId, event.type, event.metric, event.value, event.value, event.value));
     try {
       await env.TELEMETRY_DB.batch(statements);
-      return response(202, { accepted: payload.events.length });
+      return response(202, { accepted: payload.events.length }, cors);
     } catch {
-      return response(503, { error: "storage_unavailable" });
+      return response(503, { error: "storage_unavailable" }, cors);
     }
   }
 
   if (url.pathname === "/__telemetry/v1/summary" && request.method === "GET") {
     const token = request.headers.get("Authorization") || "";
-    if (!env.TELEMETRY_ADMIN_TOKEN || !safeEqual(token, `Bearer ${env.TELEMETRY_ADMIN_TOKEN}`)) return response(401, { error: "unauthorized" });
-    if (!env.TELEMETRY_DB) return response(503, { error: "collector_not_configured" });
+    if (!env.TELEMETRY_ADMIN_TOKEN || !safeEqual(token, `Bearer ${env.TELEMETRY_ADMIN_TOKEN}`)) return response(401, { error: "unauthorized" }, cors);
+    if (!env.TELEMETRY_DB) return response(503, { error: "collector_not_configured" }, cors);
     try {
       const result = await env.TELEMETRY_DB.prepare(
         "SELECT day, project_id, event_type, metric_name, event_count, value_sum, value_min, value_max FROM telemetry_daily WHERE day >= date('now', '-30 days') ORDER BY day DESC, project_id, event_type"
       ).all();
-      return response(200, { days: 30, rows: result.results || [] });
+      return response(200, { days: 30, rows: result.results || [] }, cors);
     } catch {
-      return response(503, { error: "storage_unavailable" });
+      return response(503, { error: "storage_unavailable" }, cors);
     }
   }
 
-  return response(404, { error: "not_found" });
+  return response(404, { error: "not_found" }, cors);
 }

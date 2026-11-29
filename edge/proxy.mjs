@@ -18,7 +18,7 @@ export const EDGE_CSP = [
   "media-src 'self' blob: https://*.r2.dev",
   "frame-src 'self'",
   "frame-ancestors 'none'",
-  "connect-src 'self'",
+  "connect-src 'self' https://ustzyix-github-io.nearzaaaaaa007.workers.dev",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'"

@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
-const [client, worker, page, entry, dashboard, config, docs] = await Promise.all([
+const [client, worker, page, entry, dashboard, config, docs, proxy, diagnosticsPage] = await Promise.all([
   readFile("assets/js/telemetry.js", "utf8"),
   readFile("edge/telemetry.mjs", "utf8"),
   readFile("index.html", "utf8"),
   readFile("edge/worker.mjs", "utf8"),
   readFile("diagnostics/diagnostics.js", "utf8"),
   readFile("edge/wrangler.toml", "utf8"),
-  readFile("docs/client-telemetry.md", "utf8")
+  readFile("docs/client-telemetry.md", "utf8"),
+  readFile("edge/proxy.mjs", "utf8"),
+  readFile("diagnostics/index.html", "utf8")
 ]);
 const errors = [];
+const apiOrigin = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev";
 if (!page.includes('<meta name="client-telemetry" content="disabled"/>')) errors.push("Client telemetry must remain disabled by default.");
-if (!page.includes("connect-src 'self'")) errors.push("The site CSP must keep telemetry same-origin only.");
+if (!client.includes('const API_ORIGIN = "' + apiOrigin + '"') || !client.includes("/__telemetry/v1/events")) errors.push("Client collector must target the configured Worker API origin.");
+if (!dashboard.includes('const API_ORIGIN = "' + apiOrigin + '"') || !dashboard.includes("/__telemetry/v1/summary")) errors.push("Diagnostics dashboard must target the configured Worker summary API.");
+if (!page.includes("connect-src 'self' " + apiOrigin)) errors.push("The site CSP must allow the configured Worker API origin.");
+if (!diagnosticsPage.includes("connect-src 'self' " + apiOrigin)) errors.push("The diagnostics CSP must allow the configured Worker API origin.");
+if (!proxy.includes("connect-src 'self' " + apiOrigin)) errors.push("The proxy CSP must allow the configured Worker API origin.");
+if (!worker.includes('ALLOWED_BROWSER_ORIGIN = "https://ustzyix.github.io"') || !worker.includes("Access-Control-Allow-Origin") || !worker.includes("preflightResponse")) errors.push("Worker must enforce exact-origin CORS and endpoint-specific preflight handling.");
 for (const field of ["document.cookie", "localStorage", "sessionStorage", "document.referrer", "navigator.userAgent"]) {
   if (client.includes(field)) errors.push("Client telemetry must not access " + field + ".");
 }
@@ -30,5 +38,5 @@ if (errors.length) {
   for (const error of errors) console.error("ERROR: " + error);
   process.exitCode = 1;
 } else {
-  console.log("Telemetry validation passed (opt-in client, bounded allowlist collector, aggregate-only storage, protected dashboard, D1 and rate-limit bindings, scheduled 90-day retention).");
+  console.log("Telemetry validation passed (opt-in client, exact-origin CORS, Worker API routing, bounded allowlist collector, aggregate-only storage, protected dashboard, D1 and rate-limit bindings, scheduled 90-day retention).");
 }

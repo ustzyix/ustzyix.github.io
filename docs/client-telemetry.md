@@ -8,7 +8,7 @@ The public site is hosted on GitHub Pages. The Cloudflare Worker `ustzyix-github
 
 The Phase 3 branch now declares both bindings in `edge/wrangler.toml`. This is a proposed repository configuration, not proof that the live Worker has received those bindings. Do not treat the configuration as active until the PR is reviewed, the Rate Limiting namespace ID is confirmed unique in the Cloudflare account, and a separately authorized deployment is completed.
 
-Production collection also requires an API origin reachable from the GitHub Pages site. The current client and dashboard use same-origin paths; a custom domain routed through the Worker or a deliberate cross-origin API/CORS design is still required. Until that is implemented and verified, keep collection disabled.
+The API uses the Worker origin `https://ustzyix-github-io.nearzaaaaaa007.workers.dev`. The browser client and Diagnostics dashboard call this origin directly; the Worker accepts browser requests only from the exact origin `https://ustzyix.github.io`. CORS preflight is limited to POST with Content-Type for event ingestion and GET with Authorization for the aggregate summary. Credentials are not enabled, and the API origin is explicitly allowlisted by the site and dashboard Content Security Policies. This is an API-only cross-origin connection; it does not route or proxy the public website through Cloudflare.
 
 ## Data contract
 
@@ -31,14 +31,14 @@ The Cloudflare Worker is configured as `ustzyix-github-io`.
 2. Bind the D1 database as `TELEMETRY_DB` to the Worker. The Phase 3 branch declares this binding using the existing database ID.
 3. Configure a Cloudflare Rate Limiting binding named `RATE_LIMITER` (proposed starting policy: 60 requests per 60 seconds per derived client key). The proposed namespace ID in the branch must be confirmed unique within the Cloudflare account before merge/deployment.
 4. Keep Worker secret `TELEMETRY_ADMIN_TOKEN` configured with a long random value. Never put it in source control.
-5. Route a custom domain you control through the Worker, or implement and review an explicit cross-origin API design. The current collector endpoint path is `/__telemetry/v1/events`.
+5. Keep the API reachable at the configured Worker origin. The collector endpoint is `https://ustzyix-github-io.nearzaaaaaa007.workers.dev/__telemetry/v1/events`; the summary endpoint is `https://ustzyix-github-io.nearzaaaaaa007.workers.dev/__telemetry/v1/summary`. Do not assume the GitHub Pages hostname is routed through the Worker.
 6. Verify POST, rate limits, D1 aggregation, protected summary access, and scheduled retention on staging before enabling the meta flag.
 
 If any required binding is absent, the collector fails closed with HTTP 503. It never silently falls back to storing raw events.
 
 ## Diagnostics dashboard
 
-Open `/diagnostics/` on the configured API origin. Enter the admin token to request the last 30 days of aggregate rows. The dashboard does not persist the token; it clears the field after the request. The summary endpoint requires `Authorization: Bearer …`. The current dashboard uses a relative same-origin API path, so the API-origin connection must be resolved before it can be considered operational on GitHub Pages.
+Open `https://ustzyix.github.io/diagnostics/`. The page sends the summary request to the Worker API origin using `Authorization: Bearer …`. The dashboard does not persist the token and clears the field after the request. The summary endpoint returns aggregate rows only. The Worker CORS policy allows the exact GitHub Pages origin and the Authorization header; it does not enable credentialed requests.
 
 ## Retention and deletion
 
@@ -59,4 +59,4 @@ node --test test/telemetry.test.mjs
 node scripts/validate-telemetry.mjs
 ```
 
-These tests validate application behavior only. They do not create Cloudflare resources, deploy the Worker, apply the D1 schema, configure a custom domain, or verify provider-side logging and retention.
+These tests validate application behavior and CORS policy only. They do not create Cloudflare resources, deploy the Worker, apply the D1 schema, verify live cross-origin requests, or verify provider-side logging and retention. Keep client collection disabled until the updated Worker is separately deployed and its API endpoints are verified.

@@ -391,7 +391,7 @@ async function listR2Images(request, env, session) {
   const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
   if (cursor && cursor.length > 2048) return json({ error: "Invalid pagination cursor" }, 400);
   try {
-    const result = await env.MEDIA_BUCKET.list({ prefix: IMAGE_PREFIX, limit: 100, cursor });
+    const result = await env.MEDIA_BUCKET.list({ prefix: IMAGE_PREFIX, limit: 100, cursor, include: ["customMetadata"] });
     const items = result.objects
       .filter((object) => object.key.startsWith(IMAGE_PREFIX) && IMAGE_CONTENT_TYPES[contentTypeFromKey(object.key)])
       .map((object) => ({

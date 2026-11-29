@@ -210,3 +210,34 @@ export function applyContentUpdate(registry, detail, payload, expectedProjectId)
 export function validateProjectId(value) {
   return typeof value === "string" && /^[a-z0-9-]{1,64}$/.test(value);
 }
+
+
+export async function validateNewMediaReferences(existingPhotos, photos, folder, bucket) {
+  if (!bucket || typeof bucket.head !== "function") fail("R2 media storage is unavailable.");
+  if (folder !== "images" && folder !== "videos") fail("Unsupported project media folder.");
+  if (!Array.isArray(photos)) fail("Project media list is invalid.");
+  const existing = new Set(
+    (Array.isArray(existingPhotos) ? existingPhotos : [])
+      .map((item) => typeof item === "string" ? item : item?.file)
+      .filter((file) => typeof file === "string")
+  );
+  const extension = folder === "videos"
+    ? /\.(mp4|webm|mov|m4v)$/i
+    : /\.(jpe?g|png|webp|gif|avif)$/i;
+  for (const item of photos) {
+    const file = item && typeof item === "object" ? item.file : "";
+    if (
+      typeof file !== "string" ||
+      !file ||
+      file.length > 180 ||
+      file.includes("/") ||
+      file.includes("\\") ||
+      file.includes("..") ||
+      !extension.test(file)
+    ) fail("A new media reference has an invalid filename.");
+    if (existing.has(file)) continue;
+    const object = await bucket.head(folder + "/" + file);
+    if (!object) fail("R2 media object not found: " + file);
+  }
+  return true;
+}

@@ -7,7 +7,8 @@ import {
   isAllowedLogin,
   isAllowedGithubUser,
   detectImageContentType,
-  sanitizeImageFilename
+  sanitizeImageFilename,
+  buildImageObjectKey
 } from "../cms/worker/src/index.mjs";
 import worker from "../cms/worker/src/index.mjs";
 
@@ -148,6 +149,9 @@ test("image content sniffing accepts supported raster formats and rejects SVG or
   assert.equal(detectImageContentType(new Uint8Array([0xff, 0xd8, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00])), "image/jpeg");
   assert.equal(detectImageContentType(new TextEncoder().encode("<svg><script/>")), null);
   assert.equal(sanitizeImageFilename("../../my image.png"), "my image.png");
+  assert.equal(sanitizeImageFilename("โฟลเดอร์/ภาพ ทดสอบ 01.jpg"), "ภาพ ทดสอบ 01.jpg");
+  assert.equal(buildImageObjectKey("1000041493.jpg", "jpg"), "images/1000041493.jpg");
+  assert.equal(buildImageObjectKey("1000041493.jpg", "jpg", 2), "images/1000041493-2.jpg");
 });
 
 test("R2 image inventory requires an authenticated single-account session", async () => {
@@ -228,6 +232,59 @@ test("R2 image upload is authenticated, origin-checked, content-sniffed, and add
   assert.equal(bucket.writes.length, 1);
   assert.equal(bucket.writes[0].options.httpMetadata.contentType, "image/png");
   assert.equal(bucket.writes[0].options.customMetadata.uploadedBy, "ustzyix");
+  assert.equal(bucket.writes[0].options.customMetadata.originalName, "new image.png");
+  assert.equal(bucket.writes[0].options.onlyIf.get("If-None-Match"), "*");
+});
+
+
+test("R2 upload preserves the source filename and adds a numeric suffix on collision", async () => {
+  const bucket = makeR2Bucket();
+  const attempted = [];
+  const originalPut = bucket.put.bind(bucket);
+  bucket.put = async (key, body, options) => {
+    attempted.push({ key, condition: options.onlyIf.get("If-None-Match") });
+    if (key === "images/1000041493.jpg") return null;
+    return originalPut(key, body, options);
+  };
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images", {
+      method: "POST",
+      headers: {
+        Cookie: await sessionCookie(),
+        Origin: workerOrigin,
+        "X-CMS-Request": "1",
+        "X-File-Name": "1000041493.jpg",
+        "Content-Type": "image/jpeg"
+      },
+      body: new Uint8Array([0xff, 0xd8, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00])
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(result.item.key, "images/1000041493-2.jpg");
+  assert.equal(result.item.name, "1000041493.jpg");
+  assert.deepEqual(attempted, [
+    { key: "images/1000041493.jpg", condition: "*" },
+    { key: "images/1000041493-2.jpg", condition: "*" }
+  ]);
+  assert.equal(bucket.writes[0].key, "images/1000041493-2.jpg");
+});
+
+test("R2 deletion accepts original-name keys only when CMS ownership metadata matches", async () => {
+  const bucket = makeR2Bucket();
+  bucket.head = async (key) => key === "images/1000041493.jpg"
+    ? { customMetadata: { source: "content-studio", uploadedBy: "ustzyix" } }
+    : null;
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent("images/1000041493.jpg"), {
+      method: "DELETE",
+      headers: { Cookie: await sessionCookie(), Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(bucket.deleted, ["images/1000041493.jpg"]);
 });
 
 test("R2 image upload rejects cross-origin, unsupported, and mismatched payloads without writes", async () => {
@@ -291,7 +348,7 @@ test("R2 deletion requires same-origin request and deletes only CMS-owned object
   assert.equal((bucket.deleted || []).length, 0);
 
   const invalidKey = await worker.fetch(
-    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent("images/old-project.png"), {
+    new Request(workerOrigin + "/api/media/images?key=" + encodeURIComponent("other/old-project.png"), {
       method: "DELETE",
       headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
     }),

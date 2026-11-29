@@ -316,15 +316,42 @@ export function sanitizeImageFilename(value) {
   if (typeof value !== "string") return "image";
   let decoded = value;
   try { decoded = decodeURIComponent(value); } catch {}
-  const leaf = decoded.replace(/\\/g, "/").split("/").pop() || "image";
+  const leaf = decoded.normalize("NFC").replace(/\\/g, "/").split("/").pop() || "image";
   const cleaned = Array.from(leaf)
-    .filter((character) => character.charCodeAt(0) > 31 && character.charCodeAt(0) !== 127)
+    .filter((character) => !/[\u0000-\u001f\u007f]/u.test(character))
     .join("")
-    .replace(/[^a-zA-Z0-9._ -]/g, "_")
+    .replace(/[^\p{L}\p{N}._ -]/gu, "_")
     .replace(/^[.]+/, "")
     .trim()
     .slice(0, 120);
   return cleaned || "image";
+}
+
+export function buildImageObjectKey(originalName, extension, suffix = 1) {
+  const safeName = sanitizeImageFilename(originalName);
+  const baseName = safeName.replace(/\.[^.]*$/, "") || "image";
+  const numberedBase = suffix > 1 ? baseName + "-" + suffix : baseName;
+  return IMAGE_PREFIX + numberedBase + "." + extension;
+}
+
+async function putImageWithoutOverwrite(bucket, originalName, extension, bytes, detectedType, login) {
+  for (let suffix = 1; suffix <= 10000; suffix += 1) {
+    const key = buildImageObjectKey(originalName, extension, suffix);
+    const stored = await bucket.put(key, bytes, {
+      onlyIf: new Headers({ "If-None-Match": "*" }),
+      httpMetadata: {
+        contentType: detectedType,
+        cacheControl: "public, max-age=31536000, immutable"
+      },
+      customMetadata: {
+        originalName,
+        uploadedBy: login,
+        source: "content-studio"
+      }
+    });
+    if (stored) return { key, stored };
+  }
+  throw new Error("Unable to allocate a unique image filename");
 }
 
 async function readBoundedBody(request, maximum) {
@@ -377,11 +404,16 @@ function imageObjectUrl(origin, key) {
 
 function isCmsManagedImage(object, login) {
   const key = typeof object?.key === "string" ? object.key : "";
+  const leaf = key.startsWith(IMAGE_PREFIX) ? key.slice(IMAGE_PREFIX.length) : "";
   const metadata = object?.customMetadata || {};
-  return /^images\/cms-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|avif)$/i.test(key) &&
+  return Boolean(
+    leaf &&
+    !leaf.includes("/") &&
+    IMAGE_CONTENT_TYPES[contentTypeFromKey(key)] &&
     metadata.source === "content-studio" &&
     typeof metadata.uploadedBy === "string" &&
-    metadata.uploadedBy.toLowerCase() === String(login || "").toLowerCase();
+    metadata.uploadedBy.toLowerCase() === String(login || "").toLowerCase()
+  );
 }
 
 async function listR2Images(request, env, session) {
@@ -453,19 +485,10 @@ async function uploadR2Image(request, env, session) {
   if (!originUrl) return json({ error: "R2 public image origin is not configured" }, 503);
   const originalName = sanitizeImageFilename(request.headers.get("X-File-Name") || "image");
   const extension = IMAGE_CONTENT_TYPES[detectedType];
-  const key = IMAGE_PREFIX + "cms-" + crypto.randomUUID() + "." + extension;
   try {
-    const stored = await env.MEDIA_BUCKET.put(key, bytes, {
-      httpMetadata: {
-        contentType: detectedType,
-        cacheControl: "public, max-age=31536000, immutable"
-      },
-      customMetadata: {
-        originalName,
-        uploadedBy: session.login,
-        source: "content-studio"
-      }
-    });
+    const { key, stored } = await putImageWithoutOverwrite(
+      env.MEDIA_BUCKET, originalName, extension, bytes, detectedType, session.login
+    );
     return json({
       uploaded: true,
       item: {
@@ -490,8 +513,10 @@ async function deleteR2Image(request, env, session) {
   }
 
   const key = new URL(request.url).searchParams.get("key") || "";
-  const cmsKeyPattern = /^images\/cms-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|avif)$/i;
-  if (!cmsKeyPattern.test(key)) return json({ error: "Only CMS-managed image keys can be deleted" }, 400);
+  const leaf = key.startsWith(IMAGE_PREFIX) ? key.slice(IMAGE_PREFIX.length) : "";
+  if (!leaf || leaf.includes("/") || !IMAGE_CONTENT_TYPES[contentTypeFromKey(key)]) {
+    return json({ error: "Only CMS-managed image keys can be deleted" }, 400);
+  }
 
   try {
     const object = await env.MEDIA_BUCKET.head(key);

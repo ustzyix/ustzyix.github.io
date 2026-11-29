@@ -24,8 +24,11 @@ The authenticated inventory endpoint lists R2 objects under `images/` in pages o
 - Maximum file size: 10 MB.
 - The Worker validates the declared MIME type against file signature bytes.
 - SVG and unknown formats are rejected.
-- The Worker generates a unique object key under `images/`; the browser cannot choose an object key.
-- Original filename is sanitized and stored as metadata only.
+- The Worker uses the sanitized original filename as the R2 object key under `images/`; the browser cannot choose an arbitrary object key.
+- If the filename already exists, the Worker appends a numeric suffix (for example, `1000041493-2.jpg`) instead of overwriting.
+- The original filename is also retained in custom metadata for display and audit purposes.
+- Filename sanitization removes path components and control characters, preserves Unicode letters and numbers, and uses the verified file signature to choose the stored extension.
+- R2 conditional writes use `If-None-Match: *` so concurrent uploads cannot overwrite an existing object.
 - Cache metadata is set to `public, max-age=31536000, immutable`.
 - The API requires the signed single-account session, exact Worker Origin, and `X-CMS-Request: 1`.
 - The Worker uses the R2 binding; no S3 credentials or R2 secrets are placed in browser code.
@@ -36,10 +39,11 @@ Deletion is restricted to objects created by Content Studio. The Worker requires
 
 - An authenticated session for the allowlisted GitHub account.
 - Exact `Origin` match with `CMS_WORKER_ORIGIN` and `X-CMS-Request: 1`.
-- An object key matching the CMS-generated UUID naming convention under `images/`.
+- A single image filename under the `images/` prefix with a supported image extension.
 - Existing R2 object metadata with `source=content-studio` and `uploadedBy` matching the authenticated account.
+- Legacy CMS UUID-named objects remain eligible when their ownership metadata matches.
 
-The Gallery shows a Delete button only when the inventory metadata meets these checks. The user must confirm in the browser before the DELETE request. Existing images, imported images, and objects without matching ownership metadata remain protected. The Worker never accepts an arbitrary bucket key for deletion.
+The Gallery shows a Delete button only when the inventory metadata meets these checks. The policy is based on CMS ownership metadata rather than a UUID-only filename pattern, so both legacy CMS keys and new original-name keys are supported. The user must confirm in the browser before the DELETE request. Existing images, imported images, and objects without matching ownership metadata remain protected. The Worker never accepts an arbitrary bucket key for deletion.
 
 Deletion is permanent from this dashboard. The UI reloads the inventory after success. This phase does not rename, move, overwrite, or scan website content references; do not delete an image if its public URL is used by published content.
 
@@ -67,7 +71,8 @@ The CMS Worker tests cover:
 - exact-origin upload checks;
 - additive unique object creation and metadata;
 - missing R2 binding behavior;
-- deletion origin checks, CMS-generated key validation, ownership metadata checks, and protection of unmanaged objects.
+- deletion origin checks, supported image-key validation, ownership metadata checks, and protection of unmanaged objects;
+- original filename preservation, Unicode-safe sanitization, and numeric collision suffixes.
 
 The dashboard tests verify the upload controls, inventory UI, explicit delete confirmation, and same-origin DELETE request.
 

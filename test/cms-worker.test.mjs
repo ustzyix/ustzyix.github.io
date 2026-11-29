@@ -178,6 +178,31 @@ test("authenticated R2 image inventory returns only image metadata and public UR
   assert.equal(result.hasMore, false);
 });
 
+test("R2 inventory stops pagination when the bucket repeats the incoming cursor", async () => {
+  const bucket = makeR2Bucket();
+  bucket.list = async (options) => ({
+    objects: [{
+      key: "images/existing.jpg",
+      size: 1234,
+      uploaded: new Date("2026-11-29T00:00:00.000Z"),
+      customMetadata: { originalName: "existing.jpg" }
+    }],
+    truncated: true,
+    cursor: options.cursor
+  });
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/images?cursor=stuck-cursor", {
+      headers: { Cookie: await sessionCookie() }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.items.length, 1);
+  assert.equal(result.hasMore, false);
+  assert.equal(result.nextCursor, null);
+});
+
 test("R2 image upload is authenticated, origin-checked, content-sniffed, and additive", async () => {
   const bucket = makeR2Bucket();
   const response = await worker.fetch(

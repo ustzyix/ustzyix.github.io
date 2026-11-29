@@ -1,4 +1,5 @@
 import { GALLERY } from "../data/projects.js";
+import { mergeUniqueR2Images, resolveR2NextCursor } from "./r2-pagination.mjs";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, activeProject: null, view: "overview" };
@@ -144,12 +145,13 @@ function renderR2Images() {
   $("#load-more-images").hidden = !state.r2HasMore;
 }
 async function loadR2Images({ append = false } = {}) {
-  if (state.r2Loading) return;
+  if (state.r2Loading || (append && (!state.r2HasMore || !state.r2Cursor))) return;
   state.r2Loading = true;
+  const requestedCursor = append ? state.r2Cursor : null;
   $("#image-upload-status").textContent = "Loading R2 image inventory…";
   try {
     const endpoint = new URL("/api/media/images", location.origin);
-    if (append && state.r2Cursor) endpoint.searchParams.set("cursor", state.r2Cursor);
+    if (requestedCursor) endpoint.searchParams.set("cursor", requestedCursor);
     const response = await fetch(endpoint, {
       credentials: "same-origin",
       cache: "no-store",
@@ -161,11 +163,21 @@ async function loadR2Images({ append = false } = {}) {
     }
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "R2 image inventory could not be loaded");
-    state.r2Images = append ? state.r2Images.concat(result.items || []) : (result.items || []);
-    state.r2Cursor = result.nextCursor || null;
-    state.r2HasMore = Boolean(result.hasMore);
+
+    const previousCount = state.r2Images.length;
+    state.r2Images = mergeUniqueR2Images(state.r2Images, result.items);
+    const addedCount = state.r2Images.length - previousCount;
+    state.r2Cursor = resolveR2NextCursor(requestedCursor, result.nextCursor, Boolean(result.hasMore));
+    state.r2HasMore = Boolean(state.r2Cursor);
+    const stalled = append && addedCount === 0;
+    if (stalled) {
+      state.r2Cursor = null;
+      state.r2HasMore = false;
+    }
     renderR2Images();
-    $("#image-upload-status").textContent = state.r2Images.length + " image object(s) in R2";
+    $("#image-upload-status").textContent =
+      state.r2Images.length + " unique image object(s) in R2" +
+      (stalled ? " · pagination stopped because this page contained no new images" : "");
   } catch (error) {
     $("#image-upload-status").textContent = error.message || "R2 image inventory could not be loaded";
   } finally {

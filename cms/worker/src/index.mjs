@@ -831,9 +831,14 @@ async function handleContentApi(request, env, pathname) {
   if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
   if (request.method === "GET" && pathname === "/api/content/projects") {
     try {
-      return json(await loadContentSnapshot());
-    } catch {
-      return json({ error: "Repository content could not be loaded or parsed" }, 502);
+      return json(await loadContentSnapshot(env));
+    } catch (error) {
+      const rateLimited = error?.status === 429 || error?.rateLimited;
+      return json({
+        error: rateLimited ? "GitHub API rate limit reached. Retry after the indicated time." : "Repository content could not be loaded or parsed",
+        retryAfter: error?.retryAfter || null,
+        rateLimitReset: error?.rateLimitReset || null
+      }, rateLimited ? 429 : 502);
     }
   }
   if (request.method !== "POST" || pathname !== "/api/content/publish") {
@@ -856,7 +861,7 @@ async function handleContentApi(request, env, pathname) {
   }
   try {
     if (!env.MEDIA_BUCKET) return json({ error: "R2 media storage is not configured" }, 503);
-    const snapshot = await loadContentSnapshot();
+    const snapshot = await loadContentSnapshot(env, { cache: false });
     const currentProject = snapshot.projects.find((project) => project.id === payload?.projectId);
     if (!currentProject) return json({ error: "Project is not registered for editing" }, 400);
     await validateNewMediaReferences(
@@ -869,9 +874,10 @@ async function handleContentApi(request, env, pathname) {
     return json({ published: false, pullRequestCreated: true, ...result }, 201);
   } catch (error) {
     const status = error?.status === 409 ? 409 :
+      error?.status === 429 || error?.rateLimited ? 429 :
       error instanceof TypeError ? 400 :
       error?.status === 422 ? 400 : 502;
-    return json({ error: error?.message || "Content publishing request failed" }, status);
+    return json({ error: error?.message || "Content publishing request failed", retryAfter: error?.retryAfter || null, rateLimitReset: error?.rateLimitReset || null }, status);
   }
 }
 

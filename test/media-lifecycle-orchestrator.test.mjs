@@ -68,7 +68,7 @@ test("Source Lock verifies commit, tree, registry, Manifest, and each Gallery de
     await mkdir(path.join(root, "data"), { recursive: true });
     const registry = JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] });
     const detail = JSON.stringify({ folder: "videos", photos: [] });
-    const manifest = 'export const MEDIA_MANIFEST = {"videos":[]};\\n';
+    const manifest = 'export const MEDIA_MANIFEST = {"videos":[]};\n';
     await writeFile(path.join(root, "data/projects.json"), registry);
     await writeFile(path.join(root, "data/videos-01.json"), detail);
     await writeFile(path.join(root, "data/thumbs.js"), manifest);
@@ -104,7 +104,7 @@ test("Media Plan requires and binds read-only R2 integrity evidence when enabled
     await mkdir(path.join(root, "videos"), { recursive: true });
     const registry = JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] });
     const detail = JSON.stringify({ folder: "videos", photos: [{ file: "clip.mp4" }] });
-    const manifest = 'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\\n';
+    const manifest = 'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\n';
     const bytes = Buffer.from("read-only R2 Original bytes");
     const digest = createHash("sha256").update(bytes).digest("hex");
     await writeFile(path.join(root, "data/projects.json"), registry);

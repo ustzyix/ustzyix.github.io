@@ -71,7 +71,8 @@ on:
 jobs:
   build:
     steps:
-      - run: python -m pip install --only-binary=:all: --no-deps -r requirements.txt
+      - name: Install dependency
+        run: python -m pip install --only-binary=:all: --no-deps -r requirements.txt
 `;
   assert.ok(validateWorkflowGovernance("other.yml", workflow)
     .some((error) => error.includes("YAML block scalar")));
@@ -85,7 +86,8 @@ on:
 jobs:
   build:
     steps:
-      - run: |
+      - name: Install dependency
+        run: |
           python -m pip install --only-binary=:all: --no-deps -r requirements.txt
 `;
   assert.deepEqual(validateWorkflowGovernance("other.yml", workflow), []);

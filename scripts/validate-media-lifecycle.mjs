@@ -148,7 +148,7 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
   return { errors, plan };
 }
 
-export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, planPath = "media-plan.json", fetcher = fetch } = {}) {
+export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, requirePosters = true, planPath = "media-plan.json", fetcher = fetch } = {}) {
   const errors = [], warnings = [], details = {}, videos = [];
   const registry = JSON.parse(await readFile(path.join(root, "data/projects.json"), "utf8"));
   for (const project of registry.projects || []) {
@@ -165,8 +165,9 @@ export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, pl
   const parsed = readManifest(await readFile(path.join(root, "data/thumbs.js"), "utf8"));
   const parity = validateJsonManifest({ registry, details, manifest: parsed.data });
   errors.push(...parity.errors); warnings.push(...parity.warnings);
-  const posters = await validateGitPosters({ root, videos });
+  const posters = requirePosters ? await validateGitPosters({ root, videos }) : { checked: [], errors: [] };
   errors.push(...posters.errors);
+  if (!requirePosters) warnings.push("Git Poster verification deferred until generated outputs are available.");
   let r2 = null;
   if (verifyR2) {
     r2 = await verifyR2OriginalPreview({ baseUrl: process.env.MEDIA_STORAGE_BASE_URL, filenames: [...new Set(videos.map(v => v.filename))], fetcher });
@@ -179,7 +180,7 @@ export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, pl
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = await validateMediaLifecycle({ verifyR2: process.argv.includes("--verify-r2") });
+  const result = await validateMediaLifecycle({ verifyR2: process.argv.includes("--verify-r2"), requirePosters: !process.argv.includes("--pre-generation") });
   console.log("Media lifecycle validation: " + result.errors.length + " error(s), " + result.warnings.length + " warning(s).");
   for (const value of result.warnings) console.warn("WARN: " + value);
   for (const value of result.errors) console.error("ERROR: " + value);

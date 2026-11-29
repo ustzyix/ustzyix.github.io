@@ -14,8 +14,8 @@ const [client, worker, page, entry, dashboard, config, docs, proxy, diagnosticsP
 const errors = [];
 const apiOrigin = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev";
 if (!page.includes('<meta name="client-telemetry" content="disabled"/>')) errors.push("Client telemetry must remain disabled by default.");
-if (!client.includes(apiOrigin + "/__telemetry/v1/events")) errors.push("Client collector must target the configured Worker API origin.");
-if (!dashboard.includes(apiOrigin + "/__telemetry/v1/summary")) errors.push("Diagnostics dashboard must target the configured Worker summary API.");
+if (!client.includes('const API_ORIGIN = "' + apiOrigin + '"') || !client.includes("/__telemetry/v1/events")) errors.push("Client collector must target the configured Worker API origin.");
+if (!dashboard.includes('const API_ORIGIN = "' + apiOrigin + '"') || !dashboard.includes("/__telemetry/v1/summary")) errors.push("Diagnostics dashboard must target the configured Worker summary API.");
 if (!page.includes("connect-src 'self' " + apiOrigin)) errors.push("The site CSP must allow the configured Worker API origin.");
 if (!diagnosticsPage.includes("connect-src 'self' " + apiOrigin)) errors.push("The diagnostics CSP must allow the configured Worker API origin.");
 if (!proxy.includes("connect-src 'self' " + apiOrigin)) errors.push("The proxy CSP must allow the configured Worker API origin.");

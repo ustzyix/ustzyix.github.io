@@ -2,7 +2,7 @@ import { applySecurityHeaders, handleEdgeRequest } from "./proxy.mjs";
 import { handleTelemetryRequest } from "./telemetry.mjs";
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
     if (pathname.startsWith("/__telemetry/")) {
       const response = await handleTelemetryRequest(request, env);

@@ -59,6 +59,44 @@ test("R2 gate verifies Original and Preview using read-only HEAD metadata", asyn
   assert.ok(commands.every(args => args[0] === "s3api" && args[1] === "head-object"));
 });
 
+test("R2 gate reports every missing Object Key with role, operation, and AWS error", async () => {
+  const original = Buffer.from("original bytes");
+  const preview = Buffer.from("preview bytes");
+  const seenKeys = [];
+  const runner = (args) => {
+    const key = args[args.indexOf("--key") + 1];
+    seenKeys.push(key);
+    const error = new Error("An error occurred (404) when calling the HeadObject operation: Not Found");
+    error.status = 254;
+    error.stderr = error.message;
+    throw error;
+  };
+  await assert.rejects(() => verifyR2Media({
+    config, runner,
+    plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
+      id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
+      originalSha256: digest(original),
+      r2Integrity: { contentLength: original.length, sha256: digest(original), verification: "downloaded-bytes-sha256", remoteSha256: null },
+      previewKey: "videos/preview/clip.preview.mp4"
+    }] },
+    outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{
+      id: "videos-01:clip.mp4", previewSha256: digest(preview), previewSize: preview.length
+    }] }
+  }), error => {
+    assert.match(error.message, /R2 Verification failed for 2 object\(s\)/);
+    assert.match(error.message, /role=Original/);
+    assert.match(error.message, /key=videos\/clip\.mp4/);
+    assert.match(error.message, /role=Preview/);
+    assert.match(error.message, /key=videos\/preview\/clip\.preview\.mp4/);
+    assert.match(error.message, /operation=HeadObject/);
+    assert.match(error.message, /awsExitCode=254/);
+    assert.match(error.message, /404/);
+    assert.match(error.message, /Not Found/);
+    return true;
+  });
+  assert.deepEqual(seenKeys, ["videos/clip.mp4", "videos/preview/clip.preview.mp4"]);
+});
+
 test("R2 gate downloads and hashes read-only when SHA metadata is absent", async () => {
   const original = Buffer.from("original bytes without remote metadata");
   const preview = Buffer.from("preview bytes with remote metadata");

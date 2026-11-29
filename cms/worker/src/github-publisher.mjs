@@ -180,7 +180,7 @@ export async function loadContentSnapshot(env, options = {}) {
   const refResponse = await githubRequest("/repos/" + REPOSITORY + "/git/ref/heads/main", token);
   const baseSha = refResponse.object?.sha;
   if (!baseSha) throw new Error("The main branch could not be resolved.");
-  const registryFile = await getRepositoryFile("data/projects.js", baseSha, token);
+  const registryFile = await getRepositoryFile("data/projects.json", baseSha, token);
   const registryModule = parseDataModule(registryFile.content);
   if (registryModule.mode !== "gallery" || !Array.isArray(registryModule.value.projects)) {
     throw new Error("Project registry has an unsupported format.");
@@ -188,7 +188,7 @@ export async function loadContentSnapshot(env, options = {}) {
   const projects = [];
   for (const project of registryModule.value.projects) {
     if (!project || !validateProjectId(project.id) || project.data !== "data/" + project.id + ".js") continue;
-    const detailFile = await getRepositoryFile(project.data, baseSha, token);
+    const detailFile = await getRepositoryFile(project.data.replace(/\\.js$/, ".json"), baseSha, token);
     const detailModule = parseDataModule(detailFile.content);
     if (detailModule.mode !== "default" || !Array.isArray(detailModule.value.photos)) {
       throw new Error("Project data has an unsupported format: " + project.id);
@@ -223,8 +223,8 @@ export async function publishContentUpdate(env, payload) {
   }
 
   const [registryFile, detailFile, baseCommit] = await Promise.all([
-    getRepositoryFile("data/projects.js", baseSha, token),
-    getRepositoryFile("data/" + payload.projectId + ".js", baseSha, token),
+    getRepositoryFile("data/projects.json", baseSha, token),
+    getRepositoryFile("data/" + payload.projectId + ".json", baseSha, token),
     githubRequest("/repos/" + REPOSITORY + "/git/commits/" + baseSha, token)
   ]);
   const registryModule = parseDataModule(registryFile.content);
@@ -233,8 +233,8 @@ export async function publishContentUpdate(env, payload) {
     throw new Error("The selected project uses an unsupported data format.");
   }
   const updated = applyContentUpdate(registryModule.value, detailModule.value, payload, payload.projectId);
-  const registryContent = serializeDataModule(updated.registry, "gallery");
-  const detailContent = serializeDataModule(updated.detail, "default");
+  const registryContent = JSON.stringify(updated.registry, null, 2) + "\\n";
+  const detailContent = JSON.stringify(updated.detail, null, 2) + "\\n";
 
   const branch = "cms/content-" + payload.projectId + "-" + Date.now() + "-" + crypto.randomUUID().slice(0, 8);
   const [registryBlob, detailBlob] = await Promise.all([
@@ -250,8 +250,8 @@ export async function publishContentUpdate(env, payload) {
     body: {
       base_tree: baseCommit.tree.sha,
       tree: [
-        { path: "data/projects.js", mode: "100644", type: "blob", sha: registryBlob.sha },
-        { path: "data/" + payload.projectId + ".js", mode: "100644", type: "blob", sha: detailBlob.sha }
+        { path: "data/projects.json", mode: "100644", type: "blob", sha: registryBlob.sha },
+        { path: "data/" + payload.projectId + ".json", mode: "100644", type: "blob", sha: detailBlob.sha }
       ]
     }
   });

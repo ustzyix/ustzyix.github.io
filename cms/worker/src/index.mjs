@@ -797,6 +797,34 @@ async function handleImageApi(request, env) {
   return textResponse("Method not allowed", 405, { Allow: "GET, POST, DELETE" });
 }
 
+async function readBoundedContentJson(request, maximum) {
+  if (!request.body) throw new TypeError("Content update body is required.");
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maximum) {
+        await reader.cancel("Content update exceeds the request size limit.");
+        throw new RangeError("Content update exceeds the request size limit.");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(decoder.decode(bytes));
+}
+
 async function handleContentApi(request, env, pathname) {
   const session = await readSession(request, env);
   if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
@@ -819,11 +847,11 @@ async function handleContentApi(request, env, pathname) {
   }
   let payload;
   try {
-    const raw = await request.text();
-    if (raw.length > 350 * 1024) return json({ error: "Content update exceeds the request size limit" }, 413);
-    payload = JSON.parse(raw);
-  } catch {
-    return json({ error: "Invalid content update JSON" }, 400);
+    const declaredLength = Number(request.headers.get("Content-Length") || 0);
+    if (declaredLength > 350 * 1024) return json({ error: "Content update exceeds the request size limit" }, 413);
+    payload = await readBoundedContentJson(request, 350 * 1024);
+  } catch (error) {
+    return json({ error: error instanceof RangeError ? error.message : "Invalid content update JSON" }, error instanceof RangeError ? 413 : 400);
   }
   try {
     const result = await publishContentUpdate(env, payload);

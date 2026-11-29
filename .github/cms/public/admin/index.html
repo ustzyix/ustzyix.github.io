@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
   <meta name="robots" content="noindex,nofollow"/>
   <meta name="theme-color" content="#09090b"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://*.r2.dev data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://*.r2.dev data:; connect-src 'self'; media-src 'self' https://*.r2.dev; object-src 'none'; base-uri 'self'; form-action 'self'"/>
   <title>Content Studio — ustzyix</title>
   <link rel="stylesheet" href="./admin.css"/>
   <script type="module" src="./admin.js"></script>
@@ -77,6 +77,22 @@
             <div class="r2-image-grid" id="r2-image-grid"></div>
             <div class="empty-state" id="r2-image-empty" hidden>No images found in the R2 images/ directory.</div>
             <button class="load-more-button" id="load-more-images" type="button" hidden>Load more images</button>
+          </section>
+
+          <section class="r2-manager video-manager" aria-labelledby="r2-videos-title">
+            <div class="section-heading r2-heading">
+              <div><p class="eyebrow">CLOUDFLARE R2 · ustzyix-media</p><h2 id="r2-videos-title">Video Storage</h2></div>
+              <div class="upload-controls">
+                <input id="video-file-input" type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden/>
+                <button class="upload-button" id="upload-video-button" type="button">Upload video</button>
+              </div>
+            </div>
+            <p class="r2-help">MP4 or WebM · Maximum 100 MB per file. Uploads stream to R2 and never overwrite existing objects. Video uploads are storage-only: they do not generate previews/posters or publish a project entry. No video delete or rename controls are provided.</p>
+            <div class="toolbar r2-toolbar"><label class="search-box"><span>⌕</span><input id="r2-video-search" type="search" placeholder="Search R2 videos…" autocomplete="off"/></label><span class="result-count" id="r2-video-result-count"></span></div>
+            <p class="r2-status" id="video-upload-status" role="status" aria-live="polite">Loading R2 video inventory…</p>
+            <div class="r2-video-grid" id="r2-video-grid"></div>
+            <div class="empty-state" id="r2-video-empty" hidden>No videos found in the R2 videos/ directory.</div>
+            <button class="load-more-button" id="load-more-videos" type="button" hidden>Load more videos</button>
           </section>
           <div class="section-heading project-media-heading"><div><p class="eyebrow">PROJECT REGISTRY</p><h2>Declared Media</h2></div></div>
           <div class="toolbar"><label class="search-box"><span>⌕</span><input id="media-search" type="search" placeholder="Search media or project…" autocomplete="off"/></label><span class="result-count" id="media-result-count"></span></div>

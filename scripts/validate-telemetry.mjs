@@ -23,10 +23,12 @@ if (!entry.includes('pathname.startsWith("/__telemetry/")')) errors.push("Worker
 if (!dashboard.includes('credentials: "omit"') || !dashboard.includes("tokenInput.value = ")) errors.push("Dashboard must omit ambient credentials and clear the entered token.");
 if (!worker.includes("TELEMETRY_RETENTION_DAYS = 90") || !worker.includes("DELETE FROM telemetry_daily WHERE day < ?")) errors.push("Collector must implement the 90-day aggregate retention deletion.");
 if (!entry.includes("runTelemetryRetention(env)") || !config.includes('crons = ["23 3 * * *"]')) errors.push("Worker must schedule the daily retention cleanup.");
+if (!config.includes('binding = "TELEMETRY_DB"') || !config.includes('database_name = "ustzyix-telemetry"') || !config.includes('database_id = "64a53c28-ee14-4d53-934a-7f8d71349ae0"')) errors.push("Worker config must declare the existing telemetry D1 database binding.");
+if (!config.includes('name = "RATE_LIMITER"') || !config.includes('namespace_id = "2026112901"') || !config.includes("[ratelimits.simple]") || !config.includes("limit = 60") || !config.includes("period = 60")) errors.push("Worker config must declare the telemetry rate-limit binding and 60-second policy.");
 if (!docs.includes("90 days") || !docs.includes("03:23 UTC")) errors.push("Telemetry documentation must state the retention period and UTC cleanup schedule.");
 if (errors.length) {
   for (const error of errors) console.error("ERROR: " + error);
   process.exitCode = 1;
 } else {
-  console.log("Telemetry validation passed (opt-in client, bounded allowlist collector, aggregate-only storage, protected dashboard, scheduled 90-day retention).");
+  console.log("Telemetry validation passed (opt-in client, bounded allowlist collector, aggregate-only storage, protected dashboard, D1 and rate-limit bindings, scheduled 90-day retention).");
 }

@@ -165,7 +165,7 @@ test("Runtime gate accepts the current empty-preview convention and checks manif
     await writeFile(path.join(root, "data/projects.json"), JSON.stringify({
       projects: [{ id: "videos-01", type: "gallery", data: "data/videos-01.js" }]
     }));
-    await writeFile(path.join(root, "data/videos-01.js"), 'export default {};\n');
+    await writeFile(path.join(root, "data/videos-01.js"), 'import data from "./videos-01.json"; export default data;\n');
     await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({
       folder: "videos", photos: [{ file: "clip.mp4", preview: "" }]
     }));
@@ -201,7 +201,7 @@ test("Runtime gate rejects a preview reference that resolves to the Original", a
     await writeFile(path.join(root, "data/projects.json"), JSON.stringify({
       projects: [{ id: "videos-01", type: "gallery" }]
     }));
-    await writeFile(path.join(root, "data/videos-01.js"), 'export default {};\n');
+    await writeFile(path.join(root, "data/videos-01.js"), 'import data from "./videos-01.json"; export default data;\n');
     await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({
       folder: "videos", photos: [{ file: "clip.mp4", preview: "clip.mp4" }]
     }));

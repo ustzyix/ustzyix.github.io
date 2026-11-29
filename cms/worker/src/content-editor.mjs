@@ -6,6 +6,22 @@ function fail(message) {
 
 export function parseDataModule(source) {
   if (typeof source !== "string" || source.length > 512 * 1024) fail("Invalid data module.");
+  const trimmed = source.trim();
+  if (trimmed.startsWith("{")) {
+    let value;
+    try { value = JSON.parse(trimmed); } catch { fail("Invalid JSON content."); }
+    const inspect = (item, depth = 0) => {
+      if (depth > 20) fail("Data nesting is too deep.");
+      if (!item || typeof item !== "object") return;
+      for (const [key, child] of Object.entries(item)) {
+        if (FORBIDDEN_KEYS.has(key)) fail("Unsafe object key.");
+        inspect(child, depth + 1);
+      }
+    };
+    if (!value || typeof value !== "object" || Array.isArray(value)) fail("JSON content must be an object.");
+    inspect(value);
+    return { mode: Array.isArray(value.projects) ? "gallery" : "default", value };
+  }
   let index = 0;
   const length = source.length;
   const skip = () => {

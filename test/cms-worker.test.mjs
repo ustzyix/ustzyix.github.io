@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   createSessionToken,
   verifySessionToken,
-  isAllowedLogin
+  isAllowedLogin,
+  isAllowedGithubUser
 } from "../cms/worker/src/index.mjs";
 
 const workerSource = await readFile(new URL("../cms/worker/src/index.mjs", import.meta.url), "utf8");
@@ -48,11 +49,15 @@ test("single-account allowlist matching is case-insensitive and rejects other ac
   assert.equal(isAllowedLogin("other-user", "authorized-user"), false);
   assert.equal(isAllowedLogin("authorized-user", ""), false);
   assert.equal(isAllowedLogin("", "authorized-user"), false);
+  assert.equal(isAllowedGithubUser({ id: 42, login: "Authorized-User" }, "authorized-user", "42"), true);
+  assert.equal(isAllowedGithubUser({ id: 43, login: "authorized-user" }, "authorized-user", "42"), false);
+  assert.equal(isAllowedGithubUser({ id: 42, login: "other-user" }, "authorized-user", "42"), false);
 });
 
 test("Worker protects dashboard assets and exposes no mutation or upload routes", () => {
   assert.match(workerSource, /readSession\(request, env\)/);
-  assert.match(workerSource, /isAllowedLogin\(session\.login, env\.CMS_ALLOWED_GITHUB_LOGIN\)/);
+  assert.match(workerSource, /isAllowedGithubUser\(profile, env\.CMS_ALLOWED_GITHUB_LOGIN, env\.CMS_ALLOWED_GITHUB_USER_ID\)/);
+  assert.match(workerSource, /String\(session\.sub\) !== String\(env\.CMS_ALLOWED_GITHUB_USER_ID\)/);
   assert.match(workerSource, /env\.ASSETS\.fetch\(assetRequest\)/);
   assert.match(workerSource, /\/auth\/callback/);
   assert.match(workerSource, /\/auth\/logout/);

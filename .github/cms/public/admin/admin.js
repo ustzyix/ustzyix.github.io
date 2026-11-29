@@ -597,6 +597,7 @@ function render() {
 }
 function setView(view) {
   state.view = view;
+  if (view === "content") renderContentMediaOptions(selectedContentProject());
   document.querySelectorAll(".view").forEach((section) => {
     const visible = section.id === "view-" + view;
     section.hidden = !visible;

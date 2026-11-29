@@ -697,9 +697,10 @@ async function uploadR2Video(request, env, session) {
   }
   const key = VIDEO_PREFIX + originalName;
   try {
-    const stored = await env.MEDIA_BUCKET.put(key, upload.stream, {
+    const fixedLength = new FixedLengthStream(upload.contentLength);
+    const pipePromise = upload.stream.pipeTo(fixedLength.writable);
+    const stored = await env.MEDIA_BUCKET.put(key, fixedLength.readable, {
       onlyIf: new Headers({ "If-None-Match": "*" }),
-      contentLength: upload.contentLength,
       httpMetadata: {
         contentType: declaredType,
         cacheControl: "public, max-age=31536000, immutable"
@@ -710,7 +711,12 @@ async function uploadR2Video(request, env, session) {
         source: "content-studio"
       }
     });
-    if (!stored) return json({ error: "A video with this filename already exists. Rename the file and retry; existing videos are never overwritten." }, 409);
+    if (!stored) {
+      await fixedLength.writable.abort("Video filename collision");
+      await pipePromise.catch(() => {});
+      return json({ error: "A video with this filename already exists. Rename the file and retry; existing videos are never overwritten." }, 409);
+    }
+    await pipePromise;
     return json({
       uploaded: true,
       item: {

@@ -207,7 +207,7 @@ jobs:
             run: plan.run,
             workflow: process.env.WORKFLOW_REF,
             artifact: 'media-lifecycle-bundle',
-            generatedAtCommit: process.env.SOURCE_COMMIT
+            sourceCommit: process.env.SOURCE_COMMIT
           };
           await writeFile('.media-lifecycle-bundle/provenance.json', JSON.stringify(provenance, null, 2) + '\n');
           NODE
@@ -253,7 +253,19 @@ jobs:
           if (provenance.source.commit !== process.env.EXPECTED_SOURCE_COMMIT) throw new Error('Artifact provenance source commit mismatch');
           if (provenance.source.tree !== process.env.EXPECTED_SOURCE_TREE) throw new Error('Artifact provenance source tree mismatch');
           if (provenance.artifact !== 'media-lifecycle-bundle') throw new Error('Unexpected artifact identity');
-          if (plan.items.length !== JSON.parse(await readFile('.media-lifecycle-bundle/preview-manifest.json', 'utf8')).items.length) throw new Error('Output item count mismatch');
+          const outputs = JSON.parse(await readFile('.media-lifecycle-bundle/preview-manifest.json', 'utf8'));
+          if (plan.items.length !== outputs.items.length) throw new Error('Output item count mismatch');
+          if (plan.pipeline.version !== '1.0.0' || provenance.pipeline.version !== plan.pipeline.version) throw new Error('Pipeline version mismatch');
+          const outputById = new Map(outputs.items.map(item => [item.id, item]));
+          for (const input of plan.items) {
+            const output = outputById.get(input.id);
+            if (!output || output.idempotencyKey !== input.idempotencyKey || output.originalSha256 !== input.originalSha256) {
+              throw new Error('Per-item source provenance mismatch: ' + input.id);
+            }
+            if (!/^[a-f0-9]{64}$/.test(output.previewSha256) || !/^[a-f0-9]{64}$/.test(output.posterSha256)) {
+              throw new Error('Generated output hash missing: ' + input.id);
+            }
+          }
           console.log('Artifact provenance and source lock verified.');
           NODE
 

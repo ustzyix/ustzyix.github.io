@@ -70,6 +70,9 @@ test("Worker protects dashboard assets and exposes no mutation or upload routes"
   assert.match(config, /run_worker_first = true/);
   assert.match(config, /CMS_WORKER_ORIGIN/);
   assert.match(config, /CMS_SITE_ORIGIN/);
+  assert.match(config, /CMS_R2_PUBLIC_ORIGIN/);
+  assert.match(config, /binding = "MEDIA_BUCKET"/);
+  assert.match(config, /bucket_name = "ustzyix-media"/);
 });
 
 

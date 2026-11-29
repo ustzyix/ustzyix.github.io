@@ -1,5 +1,6 @@
 /* ==========================================================
    ustzyix — Project Index
+   OG image sources are local assets; generated JPEGs are published under /og.
    ========================================================== */
 export const GALLERY = {
   projects: [

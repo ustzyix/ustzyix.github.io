@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   prepare-and-verify:
-    if: github.ref == 'refs/heads/phase-3d/publishing-gate'
+    if: github.ref == 'refs/heads/phase-3d/publication-preparation'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -38,7 +38,7 @@ jobs:
           source_branch="$(jq -r '.headBranch' <<< "$run_json")"
           source_sha="$(jq -r '.headSha' <<< "$run_json")"
           [[ "$workflow_name" == "Media Lifecycle Orchestrator" ]] || { echo "::error::Selected run is not Media Lifecycle Orchestrator."; exit 1; }
-          [[ "$source_branch" == "$GITHUB_REF_NAME" ]] || { echo "::error::Artifact run branch differs from candidate branch."; exit 1; }
+          [[ "$source_branch" == "phase-3d/publishing-gate" ]] || { echo "::error::Artifact must originate from the reviewed Phase 3D publishing-gate branch."; exit 1; }
           for required_job in resolve-source validate-source prepare-media generate-media verify-artifact attest-artifact artifact-ready; do
             job_result="$(jq -r --arg name "$required_job" '.jobs[] | select(.name == $name) | .conclusion' <<< "$run_json" | head -n 1)"
             [[ "$job_result" == "success" ]] || { echo "::error::Required artifact job $required_job did not succeed (result=$job_result)."; exit 1; }

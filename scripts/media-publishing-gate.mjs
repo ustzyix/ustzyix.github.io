@@ -166,6 +166,13 @@ export async function validateRuntimeReferences({ root = process.cwd(), plan }) 
   const manifestModule = await import("data:text/javascript;base64," + Buffer.from(manifestSource).toString("base64"));
   const manifestVideos = manifestModule.MEDIA_MANIFEST?.videos;
   if (!Array.isArray(manifestVideos)) throw new Error("MEDIA_MANIFEST.videos must be an array.");
+  const manifestVersion = manifestModule.MEDIA_MANIFEST_VERSION;
+  if (!/^[a-f0-9]{40}$/i.test(manifestVersion || "")) errors.push("MEDIA_MANIFEST_VERSION must be a full commit SHA.");
+  const html = await readFile(path.join(root, "index.html"), "utf8");
+  const versionMeta = [...html.matchAll(/<meta name="media-manifest-version" content="([^"]*)"/g)];
+  const thumbsPreload = [...html.matchAll(/<link rel="modulepreload" href="data\/thumbs\.js\?v=([^"]*)"/g)];
+  if (versionMeta.length !== 1 || versionMeta[0]?.[1] !== manifestVersion) errors.push("HTML manifest version meta does not match data/thumbs.js.");
+  if (thumbsPreload.length !== 1 || thumbsPreload[0]?.[1] !== manifestVersion) errors.push("HTML thumbs.js preload revision does not match data/thumbs.js.");
   const storageSource = await readFile(path.join(root, "data/media-storage.js"), "utf8");
   const storageMatch = storageSource.match(/export\s+const\s+MEDIA_STORAGE_BASE_URL\s*=\s*(["'])(.*?)\1\s*;/);
   if (!storageMatch) throw new Error("MEDIA_STORAGE_BASE_URL export is missing.");
@@ -177,7 +184,8 @@ export async function validateRuntimeReferences({ root = process.cwd(), plan }) 
     if (project.data !== "data/" + project.id + ".js") errors.push("Registry compatibility data path mismatch for " + project.id);
     const jsonPath = path.join(root, "data", project.id + ".json");
     const wrapperPath = path.join(root, "data", project.id + ".js");
-    await stat(wrapperPath);
+    const wrapperSource = await readFile(wrapperPath, "utf8");
+    if (!wrapperSource.includes("./" + project.id + ".json")) errors.push("Compatibility wrapper does not import canonical detail JSON for " + project.id);
     const detail = JSON.parse(await readFile(jsonPath, "utf8"));
     if (detail.folder !== "videos") continue;
     for (const [index, entry] of (detail.photos || []).entries()) {

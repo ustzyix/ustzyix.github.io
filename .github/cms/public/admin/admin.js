@@ -181,7 +181,7 @@ async function uploadImage(file) {
       credentials: "same-origin",
       headers: {
         "Content-Type": file.type,
-        "X-File-Name": file.name,
+        "X-File-Name": encodeURIComponent(file.name),
         "X-CMS-Request": "1"
       },
       body: file

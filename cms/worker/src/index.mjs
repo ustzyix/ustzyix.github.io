@@ -1,3 +1,5 @@
+import { loadContentSnapshot, publishContentUpdate } from "./github-publisher.mjs";
+import { validateNewMediaReferences } from "./content-editor.mjs";
 const SESSION_COOKIE = "__Host-cms_session";
 const STATE_COOKIE = "__Host-cms_oauth_state";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -796,6 +798,83 @@ async function handleImageApi(request, env) {
   return textResponse("Method not allowed", 405, { Allow: "GET, POST, DELETE" });
 }
 
+async function readBoundedContentJson(request, maximum) {
+  if (!request.body) throw new TypeError("Content update body is required.");
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maximum) {
+        await reader.cancel("Content update exceeds the request size limit.");
+        throw new RangeError("Content update exceeds the request size limit.");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(decoder.decode(bytes));
+}
+
+async function handleContentApi(request, env, pathname) {
+  const session = await readSession(request, env);
+  if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
+  if (request.method === "GET" && pathname === "/api/content/projects") {
+    try {
+      return json(await loadContentSnapshot());
+    } catch {
+      return json({ error: "Repository content could not be loaded or parsed" }, 502);
+    }
+  }
+  if (request.method !== "POST" || pathname !== "/api/content/publish") {
+    return textResponse("Method not allowed", 405, { Allow: pathname === "/api/content/projects" ? "GET" : "POST" });
+  }
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
+    return json({ error: "Request origin validation failed" }, 403);
+  }
+  if (!env.CMS_GITHUB_APP_ID || !env.CMS_GITHUB_INSTALLATION_ID || !env.CMS_GITHUB_APP_PRIVATE_KEY) {
+    return json({ error: "GitHub App publishing is not configured" }, 503);
+  }
+  let payload;
+  try {
+    const declaredLength = Number(request.headers.get("Content-Length") || 0);
+    if (declaredLength > 350 * 1024) return json({ error: "Content update exceeds the request size limit" }, 413);
+    payload = await readBoundedContentJson(request, 350 * 1024);
+  } catch (error) {
+    return json({ error: error instanceof RangeError ? error.message : "Invalid content update JSON" }, error instanceof RangeError ? 413 : 400);
+  }
+  try {
+    if (!env.MEDIA_BUCKET) return json({ error: "R2 media storage is not configured" }, 503);
+    const snapshot = await loadContentSnapshot();
+    const currentProject = snapshot.projects.find((project) => project.id === payload?.projectId);
+    if (!currentProject) return json({ error: "Project is not registered for editing" }, 400);
+    await validateNewMediaReferences(
+      currentProject.photos,
+      payload.photos,
+      currentProject.folder,
+      env.MEDIA_BUCKET
+    );
+    const result = await publishContentUpdate(env, payload);
+    return json({ published: false, pullRequestCreated: true, ...result }, 201);
+  } catch (error) {
+    const status = error?.status === 409 ? 409 :
+      error instanceof TypeError ? 400 :
+      error?.status === 422 ? 400 : 502;
+    return json({ error: error?.message || "Content publishing request failed" }, status);
+  }
+}
+
 function sessionResponse(session) {
   return json({
     authenticated: true,
@@ -883,6 +962,7 @@ export default {
       );
     }
     if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
+    if (url.pathname === "/api/content/projects" || url.pathname === "/api/content/publish") return handleContentApi(request, env, url.pathname);
     if (url.pathname === "/api/media/images") return handleImageApi(request, env);
     if (url.pathname === "/api/media/videos") return handleVideoApi(request, env);
 

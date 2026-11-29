@@ -2,7 +2,7 @@ import { GALLERY } from "../data/projects.js";
 import { mergeUniqueR2Images, resolveR2NextCursor } from "./r2-pagination.mjs";
 
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, r2Videos: [], r2VideoCursor: null, r2VideoHasMore: false, r2VideoLoading: false, activeProject: null, view: "overview" };
+const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, r2Videos: [], r2VideoCursor: null, r2VideoHasMore: false, r2VideoLoading: false, contentProjects: [], contentBaseSha: "", selectedContentProject: "", publishingResult: null, activeProject: null, view: "overview" };
 
 async function requireSession() {
   const response = await fetch("/auth/session", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
@@ -408,6 +408,173 @@ async function deleteVideo(item, button) {
   }
 }
 
+function selectedContentProject() {
+  return state.contentProjects.find((project) => project.id === state.selectedContentProject) || null;
+}
+function renderContentProject() {
+  const project = selectedContentProject();
+  if (!project) return;
+  $("#content-title-input").value = project.title || "";
+  $("#content-sub-input").value = project.sub || "";
+  $("#content-year-input").value = project.year || "";
+  $("#content-photos-json").value = JSON.stringify(project.photos || [], null, 2);
+  renderContentMediaOptions(project);
+  $("#content-editor-status").textContent =
+    project.dataPath + " · " + (project.photos || []).length + " media entries · base " + state.contentBaseSha.slice(0, 7);
+}
+function renderContentMediaOptions(project) {
+  const select = $("#content-media-select");
+  if (!select || !project) return;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select an R2 object…";
+  select.append(placeholder);
+  const isVideo = project.folder === "videos";
+  const items = isVideo ? state.r2Videos : state.r2Images;
+  for (const item of items) {
+    const option = document.createElement("option");
+    option.value = item.key;
+    const storedFilename = item.key.split("/").pop();
+    option.textContent = (item.name || storedFilename) + " · " + storedFilename;
+    select.append(option);
+  }
+  if (!items.length) {
+    placeholder.textContent = isVideo ? "No R2 videos loaded" : "No R2 images loaded";
+  }
+}
+function addSelectedContentMedia() {
+  const project = selectedContentProject();
+  const key = $("#content-media-select").value;
+  if (!project || !key) return;
+  const items = project.folder === "videos" ? state.r2Videos : state.r2Images;
+  const item = items.find((entry) => entry.key === key);
+  if (!item) {
+    $("#content-editor-status").textContent = "Selected R2 object is no longer in the loaded inventory. Refresh the media list.";
+    return;
+  }
+  let photos;
+  try {
+    photos = JSON.parse($("#content-photos-json").value);
+  } catch {
+    $("#content-editor-status").textContent = "Fix the media JSON before adding another item.";
+    return;
+  }
+  if (!Array.isArray(photos)) {
+    $("#content-editor-status").textContent = "Media entries must be a JSON array.";
+    return;
+  }
+  const file = item.key.split("/").pop();
+  if (photos.some((entry) => entry && typeof entry === "object" && entry.file === file)) {
+    $("#content-editor-status").textContent = file + " is already listed in this project.";
+    return;
+  }
+  photos.push({ file, title: item.name || file });
+  $("#content-photos-json").value = JSON.stringify(photos, null, 2);
+  $("#content-editor-status").textContent = "Added " + file + " from R2. Review its title and details before creating the Draft PR.";
+}
+
+async function loadContentProjects() {
+  const status = $("#content-editor-status");
+  status.textContent = "Loading repository content…";
+  try {
+    const response = await fetch("/api/content/projects", {
+      credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }
+    });
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Repository content could not be loaded");
+    if (!Array.isArray(result.projects) || !result.baseSha) throw new Error("Invalid content snapshot");
+    state.contentProjects = result.projects;
+    state.contentBaseSha = result.baseSha;
+    const select = $("#content-project-select");
+    select.replaceChildren();
+    for (const project of state.contentProjects) {
+      const option = document.createElement("option");
+      option.value = project.id;
+      option.textContent = project.title + " · " + project.id;
+      select.append(option);
+    }
+    if (!state.contentProjects.some((project) => project.id === state.selectedContentProject)) {
+      state.selectedContentProject = state.contentProjects[0]?.id || "";
+    }
+    select.value = state.selectedContentProject;
+    state.publishingResult = null;
+    $("#create-content-pr-button").disabled = false;
+    $("#publishing-result").replaceChildren();
+    $("#publishing-status").textContent = "No publishing request in this session.";
+    renderContentProject();
+  } catch (error) {
+    status.textContent = error.message || "Repository content could not be loaded";
+  }
+}
+function renderPublishingResult(result) {
+  const target = $("#publishing-result");
+  target.replaceChildren();
+  if (!result?.pullRequest?.url) return;
+  const heading = document.createElement("p");
+  heading.textContent = "Draft Pull Request #" + result.pullRequest.number + " created.";
+  const link = document.createElement("a");
+  link.href = result.pullRequest.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Open Draft Pull Request";
+  target.append(heading, link);
+  $("#publishing-status").textContent =
+    "Branch " + result.branch + " · commit " + result.commit.slice(0, 7) +
+    " · waiting for CI and review. Nothing has been merged or deployed.";
+}
+async function createContentPullRequest() {
+  const project = selectedContentProject();
+  if (!project) return;
+  const button = $("#create-content-pr-button");
+  button.disabled = true;
+  $("#content-editor-status").textContent = "Validating content and creating a Draft Pull Request…";
+  try {
+    let photos;
+    try {
+      photos = JSON.parse($("#content-photos-json").value);
+    } catch {
+      throw new Error("Media entries must be valid JSON.");
+    }
+    const payload = {
+      projectId: project.id,
+      baseSha: state.contentBaseSha,
+      title: $("#content-title-input").value,
+      sub: $("#content-sub-input").value,
+      year: $("#content-year-input").value,
+      photos
+    };
+    const response = await fetch("/api/content/publish", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-CMS-Request": "1"
+      },
+      body: JSON.stringify(payload)
+    });
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Publishing request failed");
+    state.publishingResult = result;
+    renderPublishingResult(result);
+    $("#content-editor-status").textContent = "Draft Pull Request created. Reload from main before preparing another change.";
+    setView("publishing");
+  } catch (error) {
+    $("#content-editor-status").textContent = error.message || "Publishing request failed";
+    button.disabled = false;
+  }
+}
+
 function render() {
   renderStats();
   renderProjectCards($("#overview-projects"), state.projects);
@@ -430,6 +597,7 @@ function render() {
 }
 function setView(view) {
   state.view = view;
+  if (view === "content") renderContentMediaOptions(selectedContentProject());
   document.querySelectorAll(".view").forEach((section) => {
     const visible = section.id === "view-" + view;
     section.hidden = !visible;
@@ -438,7 +606,7 @@ function setView(view) {
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.view === view);
   });
-  const names = { overview: "Overview", projects: "Projects", media: "Media Library", "project-detail": "Project detail" };
+  const names = { overview: "Overview", projects: "Projects", media: "Media Library", content: "Content Editor", publishing: "Publishing", "project-detail": "Project detail" };
   $("#current-section").textContent = names[view] || "Overview";
 }
 function showProject(projectId) {
@@ -473,6 +641,10 @@ $("#upload-video-button").addEventListener("click", () => $("#video-file-input")
 $("#video-file-input").addEventListener("change", (event) => uploadVideo(event.target.files?.[0]));
 $("#r2-video-search").addEventListener("input", renderR2Videos);
 $("#load-more-videos").addEventListener("click", () => loadR2Videos({ append: true }));
+$("#content-project-select").addEventListener("change", (event) => { state.selectedContentProject = event.target.value; renderContentProject(); });
+$("#reload-content-button").addEventListener("click", loadContentProjects);
+$("#create-content-pr-button").addEventListener("click", createContentPullRequest);
+$("#add-content-media-button").addEventListener("click", addSelectedContentMedia);
 $("#load-more-images").addEventListener("click", () => loadR2Images({ append: true }));
 $("#r2-image-search").addEventListener("input", renderR2Images);
 $("#refresh-button").addEventListener("click", async () => {
@@ -481,6 +653,7 @@ $("#refresh-button").addEventListener("click", async () => {
   await loadProjects();
   await loadR2Images();
   await loadR2Videos();
+  await loadContentProjects();
   $("#refresh-button").disabled = false;
   $("#status-message").textContent = "Project data reloaded";
 });
@@ -488,6 +661,7 @@ requireSession().then(async () => {
   await loadProjects();
   await loadR2Images();
   await loadR2Videos();
+  await loadContentProjects();
 }).catch(() => {
   $("#status-message").textContent = "Project data could not be loaded";
   $("#overview-projects").innerHTML = '<p class="empty-state">Unable to load project registry. Check the repository data modules.</p>';

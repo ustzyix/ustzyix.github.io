@@ -696,9 +696,11 @@ async function uploadR2Video(request, env, session) {
     return json({ error: "R2 public media origin is not configured" }, 503);
   }
   const key = VIDEO_PREFIX + originalName;
+  let fixedLength;
+  let pipePromise;
   try {
-    const fixedLength = new FixedLengthStream(upload.contentLength);
-    const pipePromise = upload.stream.pipeTo(fixedLength.writable);
+    fixedLength = new FixedLengthStream(upload.contentLength);
+    pipePromise = upload.stream.pipeTo(fixedLength.writable);
     const stored = await env.MEDIA_BUCKET.put(key, fixedLength.readable, {
       onlyIf: new Headers({ "If-None-Match": "*" }),
       httpMetadata: {
@@ -729,6 +731,10 @@ async function uploadR2Video(request, env, session) {
       }
     }, 201);
   } catch {
+    if (fixedLength) {
+      try { await fixedLength.writable.abort("R2 video upload failed"); } catch {}
+    }
+    if (pipePromise) await pipePromise.catch(() => {});
     return json({ error: "R2 video upload failed" }, 502);
   }
 }

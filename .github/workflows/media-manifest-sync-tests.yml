@@ -17,9 +17,15 @@ on:
       - 'data/thumbs.js'
       - '.github/workflows/make-thumbs.yml'
   pull_request:
-    branches: [phase-3b/media-readiness-validators]
+    branches: [phase-3c/media-lifecycle-orchestrator]
     paths:
       - 'scripts/sync-media-manifest.mjs'
+      - 'scripts/r2-storage.mjs'
+      - 'scripts/media-plan.mjs'
+      - 'scripts/validate-media-lifecycle.mjs'
+      - 'test/r2-storage.test.mjs'
+      - 'test/media-lifecycle-orchestrator.test.mjs'
+      - 'test/media-lifecycle-validator.test.mjs'
       - 'test/media-manifest-sync.test.mjs'
       - 'data/projects.json'
       - 'data/videos-*.json'
@@ -47,4 +53,4 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - name: Test manifest synchronization and lifecycle validators
-        run: node --test test/media-manifest-sync.test.mjs test/media-lifecycle-validator.test.mjs test/media-lifecycle-orchestrator.test.mjs
+        run: node --test test/media-manifest-sync.test.mjs test/media-lifecycle-validator.test.mjs test/media-lifecycle-orchestrator.test.mjs test/r2-storage.test.mjs

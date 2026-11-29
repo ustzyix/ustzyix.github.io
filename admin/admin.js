@@ -44,7 +44,7 @@ function projectCard(project) {
 function mediaRow(item) {
   const kind = item.kind;
   const thumb = item.thumbnail;
-  return `<article class="media-row"><div class="media-thumb">${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" onerror="this.hidden=true"/>` : '<span class="media-thumb-fallback">MEDIA</span>'}</div><div><div class="media-name">${escapeHtml(item.title || item.file || "Untitled")}</div><div class="media-detail">${escapeHtml(item.projectTitle)} · ${escapeHtml(item.file || "No filename")}</div></div><span class="media-kind">${escapeHtml(kind)}</span></article>`;
+  return `<article class="media-row"><div class="media-thumb">${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy"/>` : '<span class="media-thumb-fallback">MEDIA</span>'}</div><div><div class="media-name">${escapeHtml(item.title || item.file || "Untitled")}</div><div class="media-detail">${escapeHtml(item.projectTitle)} · ${escapeHtml(item.file || "No filename")}</div></div><span class="media-kind">${escapeHtml(kind)}</span></article>`;
 }
 async function loadProjects() {
   const entries = Array.isArray(GALLERY?.projects) ? GALLERY.projects : [];
@@ -145,7 +145,7 @@ function showProject(projectId) {
   $("#project-detail").innerHTML = `
     <div class="detail-heading"><div><p class="eyebrow">${escapeHtml(project.code || project.id)} / PROJECT RECORD</p><h1 id="detail-title">${escapeHtml(project.title)}</h1><p class="page-description">${escapeHtml(project.sub || "")} · ${escapeHtml(project.year || "—")}</p></div><span class="snapshot-tag">READ ONLY</span></div>
     <p class="detail-summary">${rows.length} media entries · Source: ${escapeHtml(project.data || "—")}</p>
-    <div class="detail-list">${rows.map((item) => `<article class="detail-row"><div class="media-thumb"><img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" onerror="this.hidden=true"/></div><div class="detail-row-main"><strong>${escapeHtml(item.title || item.file || "Untitled")}</strong><small>${escapeHtml(item.sub || item.file || "")}</small></div><span class="detail-side">${escapeHtml(item.kind)}</span></article>`).join("")}</div>`;
+    <div class="detail-list">${rows.map((item) => `<article class="detail-row"><div class="media-thumb"><img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy"/></div><div class="detail-row-main"><strong>${escapeHtml(item.title || item.file || "Untitled")}</strong><small>${escapeHtml(item.sub || item.file || "")}</small></div><span class="detail-side">${escapeHtml(item.kind)}</span></article>`).join("")}</div>`;
   bindImageFallbacks($("#project-detail"));
   setView("project-detail");
 }

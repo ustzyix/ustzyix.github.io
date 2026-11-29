@@ -70,7 +70,7 @@ test("pre-generation validation defers missing Git Posters until generated outpu
       folder: "videos", photos: [{ file: "clip.mp4" }]
     }));
     await writeFile(path.join(root, "data/thumbs.js"),
-      'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\\n'
+      'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\n'
     );
     const { validateMediaLifecycle } = await import("../scripts/validate-media-lifecycle.mjs");
     const result = await validateMediaLifecycle({ root, requirePosters: false });

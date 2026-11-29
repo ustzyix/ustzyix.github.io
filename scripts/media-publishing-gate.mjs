@@ -14,7 +14,7 @@ const safeRelativePath = value => typeof value === "string" && value.length > 0 
   !value.startsWith("/") && !value.includes("\\") &&
   value.split("/").every(part => part && part !== "." && part !== "..");
 
-function aws(args, config, runner = defaultRunner) {
+function aws(args, config, runner = defaultRunner, context = {}) {
   const env = {
     ...process.env,
     AWS_ACCESS_KEY_ID: config.accessKeyId,
@@ -24,12 +24,35 @@ function aws(args, config, runner = defaultRunner) {
     AWS_RETRY_MODE: "standard",
     AWS_MAX_ATTEMPTS: "5"
   };
-  return runner(args, env);
+  try {
+    return runner(args, env);
+  } catch (cause) {
+    const detail = String(cause?.stderr || cause?.message || cause || "AWS CLI command failed").trim().slice(0, 1600);
+    const exitCode = Number.isInteger(cause?.exitCode) ? cause.exitCode : Number.isInteger(cause?.status) ? cause.status : null;
+    const fields = [
+      "R2 verification command failed",
+      context.role ? "role=" + context.role : "",
+      context.itemId ? "item=" + context.itemId : "",
+      context.key ? "key=" + context.key : "",
+      context.operation ? "operation=" + context.operation : "",
+      exitCode === null ? "" : "awsExitCode=" + exitCode,
+      "detail=" + detail
+    ].filter(Boolean);
+    const error = new Error(fields.join(" | "), { cause });
+    error.name = "R2VerificationError";
+    throw error;
+  }
 }
 function defaultRunner(args, env) {
   const result = spawnSync("aws", args, { encoding: "utf8", env, maxBuffer: 8 * 1024 * 1024 });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error((result.stderr || result.stdout || "AWS CLI command failed").trim());
+  if (result.status !== 0) {
+    const error = new Error((result.stderr || result.stdout || "AWS CLI command failed").trim());
+    error.status = result.status;
+    error.stderr = result.stderr || "";
+    error.stdout = result.stdout || "";
+    throw error;
+  }
   return result.stdout.trim();
 }
 
@@ -44,6 +67,7 @@ export async function verifyR2Media({ plan, outputs, config, runner = defaultRun
     throw new Error("Preview Manifest source commit or pipeline version differs from Media Plan.");
   }
   const verified = [];
+  const errors = [];
   const temp = await mkdtemp(path.join(tempRoot, "media-publishing-r2-"));
   try {
     for (const item of plan.items) {
@@ -68,49 +92,64 @@ export async function verifyR2Media({ plan, outputs, config, runner = defaultRun
         { key: item.previewKey, sha256: output.previewSha256, size: output.previewSize, type: "video/mp4" }
       ];
       for (const object of expected) {
-        if (!safeRelativePath(object.key) || !SHA256.test(object.sha256 || "")) {
-          throw new Error("Unsafe R2 object key or missing expected SHA-256: " + item.id);
-        }
-        const headText = aws([
-          "s3api", "head-object", "--bucket", config.bucket, "--key", object.key,
-          "--endpoint-url", config.endpoint, "--output", "json"
-        ], config, runner);
-        const head = JSON.parse(headText);
-        if (!Number.isSafeInteger(head.ContentLength) || head.ContentLength < 1) {
-          throw new Error("R2 object has invalid ContentLength: " + object.key);
-        }
-        if (object.size && head.ContentLength !== object.size) {
-          throw new Error("R2 ContentLength mismatch: " + object.key);
-        }
-        if ((head.ContentType || "").split(";")[0].trim().toLowerCase() !== object.type.toLowerCase()) {
-          throw new Error("R2 Content-Type mismatch: " + object.key);
-        }
-        const remoteSha = typeof head.Metadata?.sha256 === "string" ? head.Metadata.sha256.toLowerCase() : "";
-        if (remoteSha && !SHA256.test(remoteSha)) {
-          throw new Error("R2 object has malformed SHA-256 metadata: " + object.key);
-        }
-        if (remoteSha && remoteSha !== object.sha256) {
-          throw new Error("R2 SHA-256 metadata mismatch: " + object.key);
-        }
-        let verification = "remote-metadata-sha256-matched";
-        if (!remoteSha) {
-          const local = path.join(temp, String(verified.length) + ".bin");
-          aws([
-            "s3", "cp", "s3://" + config.bucket + "/" + object.key, local,
-            "--endpoint-url", config.endpoint, "--only-show-errors"
-          ], config, runner);
-          const localInfo = await stat(local);
-          const localHash = sha256(await readFile(local));
-          if (localInfo.size !== head.ContentLength || localHash !== object.sha256) {
-            throw new Error("Read-only R2 byte verification failed: " + object.key);
+        const role = object.key === item.originalKey ? "Original" : "Preview";
+        const context = { role, itemId: item.id, key: object.key };
+        try {
+          if (!safeRelativePath(object.key) || !SHA256.test(object.sha256 || "")) {
+            throw new Error("Unsafe R2 object key or missing expected SHA-256.");
           }
-          verification = "read-only-download-sha256-matched";
+          const headText = aws([
+            "s3api", "head-object", "--bucket", config.bucket, "--key", object.key,
+            "--endpoint-url", config.endpoint, "--output", "json"
+          ], config, runner, { ...context, operation: "HeadObject" });
+          let head;
+          try {
+            head = JSON.parse(headText);
+          } catch (cause) {
+            throw new Error("HeadObject returned invalid JSON for key=" + object.key + ": " + cause.message, { cause });
+          }
+          if (!Number.isSafeInteger(head.ContentLength) || head.ContentLength < 1) {
+            throw new Error("R2 object has invalid ContentLength: " + object.key);
+          }
+          if (object.size && head.ContentLength !== object.size) {
+            throw new Error("R2 ContentLength mismatch: " + object.key);
+          }
+          if ((head.ContentType || "").split(";")[0].trim().toLowerCase() !== object.type.toLowerCase()) {
+            throw new Error("R2 Content-Type mismatch: " + object.key);
+          }
+          const remoteSha = typeof head.Metadata?.sha256 === "string" ? head.Metadata.sha256.toLowerCase() : "";
+          if (remoteSha && !SHA256.test(remoteSha)) {
+            throw new Error("R2 object has malformed SHA-256 metadata: " + object.key);
+          }
+          if (remoteSha && remoteSha !== object.sha256) {
+            throw new Error("R2 SHA-256 metadata mismatch: " + object.key);
+          }
+          let verification = "remote-metadata-sha256-matched";
+          if (!remoteSha) {
+            const local = path.join(temp, String(verified.length) + ".bin");
+            aws([
+              "s3", "cp", "s3://" + config.bucket + "/" + object.key, local,
+              "--endpoint-url", config.endpoint, "--only-show-errors"
+            ], config, runner, { ...context, operation: "GetObject (read-only s3 cp)" });
+            const localInfo = await stat(local);
+            const localHash = sha256(await readFile(local));
+            if (localInfo.size !== head.ContentLength || localHash !== object.sha256) {
+              throw new Error("Read-only R2 byte verification failed: " + object.key);
+            }
+            verification = "read-only-download-sha256-matched";
+          }
+          verified.push({ key: object.key, role, itemId: item.id, contentLength: head.ContentLength, sha256: object.sha256, verification });
+        } catch (error) {
+          errors.push(error.message);
         }
-        verified.push({ key: object.key, contentLength: head.ContentLength, sha256: object.sha256, verification });
       }
     }
   } finally {
     await rm(temp, { recursive: true, force: true });
+  }
+  if (errors.length) {
+    throw new Error("R2 Verification failed for " + errors.length + " object(s):\\n" +
+      errors.map(message => "- " + message).join("\\n"));
   }
   return { checked: verified.length, objects: verified };
 }

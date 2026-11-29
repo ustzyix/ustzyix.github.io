@@ -119,7 +119,9 @@ function formatBytes(value) {
 }
 function renderR2Images() {
   const target = $("#r2-image-grid");
-  target.innerHTML = state.r2Images.map((item) => `
+  const query = ($("#r2-image-search")?.value || "").trim().toLowerCase();
+  const matchingImages = state.r2Images.filter((item) => [item.name, item.key].join(" ").toLowerCase().includes(query));
+  target.innerHTML = matchingImages.map((item) => `
     <article class="r2-image-card">
       <a class="r2-image-preview" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
         <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" loading="lazy"/>
@@ -130,7 +132,8 @@ function renderR2Images() {
       </div>
     </article>`).join("");
   bindImageFallbacks(target);
-  $("#r2-image-empty").hidden = state.r2Images.length > 0;
+  $("#r2-image-empty").hidden = matchingImages.length > 0;
+  $("#r2-image-result-count").textContent = matchingImages.length + " / " + state.r2Images.length + " IMAGES";
   $("#load-more-images").hidden = !state.r2HasMore;
 }
 async function loadR2Images({ append = false } = {}) {
@@ -265,6 +268,7 @@ $("#back-projects").addEventListener("click", () => setView("projects"));
 $("#upload-image-button").addEventListener("click", () => $("#image-file-input").click());
 $("#image-file-input").addEventListener("change", (event) => uploadImage(event.target.files?.[0]));
 $("#load-more-images").addEventListener("click", () => loadR2Images({ append: true }));
+$("#r2-image-search").addEventListener("input", renderR2Images);
 $("#refresh-button").addEventListener("click", async () => {
   $("#refresh-button").disabled = true;
   $("#status-message").textContent = "Reloading project data";

@@ -26,12 +26,43 @@ function decodeContent(value) {
   return new TextDecoder().decode(bytes);
 }
 
+function derLength(length) {
+  if (length < 128) return Uint8Array.of(length);
+  const bytes = [];
+  let value = length;
+  while (value > 0) { bytes.unshift(value & 255); value >>>= 8; }
+  return Uint8Array.of(0x80 | bytes.length, ...bytes);
+}
+
+function wrapPkcs1AsPkcs8(pkcs1) {
+  const algorithm = Uint8Array.of(0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00);
+  const version = Uint8Array.of(0x02, 0x01, 0x00);
+  const octetLength = derLength(pkcs1.length);
+  const octet = new Uint8Array(1 + octetLength.length + pkcs1.length);
+  octet[0] = 0x04;
+  octet.set(octetLength, 1);
+  octet.set(pkcs1, 1 + octetLength.length);
+  const body = new Uint8Array(version.length + algorithm.length + octet.length);
+  body.set(version, 0);
+  body.set(algorithm, version.length);
+  body.set(octet, version.length + algorithm.length);
+  const sequenceLength = derLength(body.length);
+  const output = new Uint8Array(1 + sequenceLength.length + body.length);
+  output[0] = 0x30;
+  output.set(sequenceLength, 1);
+  output.set(body, 1 + sequenceLength.length);
+  return output;
+}
+
 function pemBytes(pem) {
   const normalized = String(pem || "").replace(/\\n/g, "\n");
-  const encoded = normalized.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const match = normalized.match(/-----BEGIN (PRIVATE KEY|RSA PRIVATE KEY)-----([\s\S]*?)-----END \1-----/);
+  if (!match) throw new Error("GitHub App private key must be a PEM PKCS#8 or RSA private key.");
+  const encoded = match[2].replace(/\s/g, "");
   if (!encoded || !/^[A-Za-z0-9+/=]+$/.test(encoded)) throw new Error("GitHub App private key is invalid.");
   const binary = atob(encoded);
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return match[1] === "RSA PRIVATE KEY" ? wrapPkcs1AsPkcs8(bytes) : bytes;
 }
 
 async function createAppJwt(env) {

@@ -46,7 +46,7 @@ test("R2 gate verifies Original and Preview using read-only HEAD metadata", asyn
     plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
       id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
       originalSha256: digest(original),
-      r2Integrity: { contentLength: original.length },
+      r2Integrity: { contentLength: original.length, sha256: digest(original) },
       previewKey: "videos/preview/clip.preview.mp4"
     }] },
     outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{
@@ -90,7 +90,7 @@ test("R2 gate downloads and hashes read-only when SHA metadata is absent", async
     plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
       id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
       originalSha256: digest(original),
-      r2Integrity: { contentLength: original.length },
+      r2Integrity: { contentLength: original.length, sha256: digest(original) },
       previewKey: "videos/preview/clip.preview.mp4"
     }] },
     outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{
@@ -129,7 +129,7 @@ test("R2 gate fails closed when remote bytes do not match the locked Original ha
     config, runner,
     plan: { source: { commit: "a".repeat(40) }, pipeline: { version: "1.0.0" }, items: [{
       id: "videos-01:clip.mp4", originalKey: "videos/clip.mp4",
-      originalSha256: digest(original), r2Integrity: { contentLength: wrong.length },
+      originalSha256: digest(original), r2Integrity: { contentLength: wrong.length, sha256: digest(original) },
       previewKey: "videos/preview/clip.preview.mp4"
     }] },
     outputs: { sourceCommit: "a".repeat(40), pipelineVersion: "1.0.0", items: [{

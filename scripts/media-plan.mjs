@@ -32,6 +32,31 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
   const registry = JSON.parse(registryBytes);
   const manifest = parseExport(manifestBytes.toString("utf8"), "MEDIA_MANIFEST");
   if (!Array.isArray(manifest.videos)) throw new Error("MEDIA_MANIFEST.videos must be an array.");
+  let r2IntegrityBytes = null;
+  let r2Integrity = new Map();
+  try {
+    r2IntegrityBytes = await readFile(path.join(root, ".r2-source-integrity.json"));
+    const parsedIntegrity = JSON.parse(r2IntegrityBytes.toString("utf8"));
+    if (parsedIntegrity.schemaVersion !== 1 || !Array.isArray(parsedIntegrity.objects)) {
+      throw new Error("R2 source integrity manifest has an unsupported shape.");
+    }
+    for (const record of parsedIntegrity.objects) {
+      if (!record || typeof record.key !== "string" || r2Integrity.has(record.key)) {
+        throw new Error("R2 source integrity manifest contains an invalid or duplicate object key.");
+      }
+      if (!Number.isSafeInteger(record.contentLength) || record.contentLength < 0 ||
+          !/^[a-f0-9]{64}$/i.test(record.sha256 || "") ||
+          !["remote-metadata-sha256-matched", "downloaded-bytes-sha256"].includes(record.verification)) {
+        throw new Error("R2 source integrity record is incomplete: " + record.key);
+      }
+      r2Integrity.set(record.key, record);
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    if (env.REQUIRE_R2_SOURCE_INTEGRITY === "1") {
+      throw new Error("Required .r2-source-integrity.json is missing; Original bytes were not provenance-locked.");
+    }
+  }
   const listed = new Set(manifest.videos);
   const references = new Map();
   const detailJsonSha256 = {};
@@ -59,13 +84,30 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
       throw new Error("Original video is not available locally after read-only R2 restore: " + filename + " (" + error.message + ")");
     });
     const originalSha256 = sha256(bytes);
+    const originalKey = "videos/" + filename;
+    const r2Record = r2Integrity.get(originalKey) || null;
+    if (env.REQUIRE_R2_SOURCE_INTEGRITY === "1" && !r2Record) {
+      throw new Error("R2 source integrity record is missing for " + originalKey);
+    }
+    if (r2Record && (r2Record.contentLength !== bytes.length || r2Record.sha256 !== originalSha256)) {
+      throw new Error("R2 source integrity record does not match downloaded Original bytes: " + originalKey);
+    }
+    if (r2Record?.remoteSha256 && r2Record.remoteSha256.toLowerCase() !== originalSha256) {
+      throw new Error("R2 remote SHA-256 metadata mismatch for " + originalKey);
+    }
     const stem = filename.slice(0, filename.lastIndexOf("."));
     const idempotencyKey = sha256([originalSha256, PIPELINE_VERSION, PROFILE].join(":"));
     items.push({
       id: reference.projectId + ":" + filename,
       projectId: reference.projectId,
-      originalKey: "videos/" + filename,
+      originalKey,
       originalSha256,
+      r2Integrity: r2Record ? {
+        contentLength: r2Record.contentLength,
+        sha256: r2Record.sha256,
+        remoteSha256: r2Record.remoteSha256,
+        verification: r2Record.verification
+      } : null,
       previewKey: "videos/preview/" + stem + ".preview.mp4",
       posterPath: "videos/posters/" + stem + ".webp",
       idempotencyKey
@@ -82,6 +124,7 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
       tree,
       projectJsonSha256: sha256(registryBytes),
       manifestSha256: sha256(manifestBytes),
+      r2IntegrityManifestSha256: r2IntegrityBytes ? sha256(r2IntegrityBytes) : null,
       detailJsonSha256
     },
     pipeline: { version: PIPELINE_VERSION, profile: PROFILE },

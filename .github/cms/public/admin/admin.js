@@ -418,9 +418,62 @@ function renderContentProject() {
   $("#content-sub-input").value = project.sub || "";
   $("#content-year-input").value = project.year || "";
   $("#content-photos-json").value = JSON.stringify(project.photos || [], null, 2);
+  renderContentMediaOptions(project);
   $("#content-editor-status").textContent =
     project.dataPath + " · " + (project.photos || []).length + " media entries · base " + state.contentBaseSha.slice(0, 7);
 }
+function renderContentMediaOptions(project) {
+  const select = $("#content-media-select");
+  if (!select) return;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select an R2 object…";
+  select.append(placeholder);
+  const isVideo = project.folder === "videos";
+  const items = isVideo ? state.r2Videos : state.r2Images;
+  for (const item of items) {
+    const option = document.createElement("option");
+    option.value = item.key;
+    const storedFilename = item.key.split("/").pop();
+    option.textContent = (item.name || storedFilename) + " · " + storedFilename;
+    select.append(option);
+  }
+  if (!items.length) {
+    placeholder.textContent = isVideo ? "No R2 videos loaded" : "No R2 images loaded";
+  }
+}
+function addSelectedContentMedia() {
+  const project = selectedContentProject();
+  const key = $("#content-media-select").value;
+  if (!project || !key) return;
+  const items = project.folder === "videos" ? state.r2Videos : state.r2Images;
+  const item = items.find((entry) => entry.key === key);
+  if (!item) {
+    $("#content-editor-status").textContent = "Selected R2 object is no longer in the loaded inventory. Refresh the media list.";
+    return;
+  }
+  let photos;
+  try {
+    photos = JSON.parse($("#content-photos-json").value);
+  } catch {
+    $("#content-editor-status").textContent = "Fix the media JSON before adding another item.";
+    return;
+  }
+  if (!Array.isArray(photos)) {
+    $("#content-editor-status").textContent = "Media entries must be a JSON array.";
+    return;
+  }
+  const file = item.key.split("/").pop();
+  if (photos.some((entry) => entry && typeof entry === "object" && entry.file === file)) {
+    $("#content-editor-status").textContent = file + " is already listed in this project.";
+    return;
+  }
+  photos.push({ file, title: item.name || file });
+  $("#content-photos-json").value = JSON.stringify(photos, null, 2);
+  $("#content-editor-status").textContent = "Added " + file + " from R2. Review its title and details before creating the Draft PR.";
+}
+
 async function loadContentProjects() {
   const status = $("#content-editor-status");
   status.textContent = "Loading repository content…";
@@ -590,6 +643,7 @@ $("#load-more-videos").addEventListener("click", () => loadR2Videos({ append: tr
 $("#content-project-select").addEventListener("change", (event) => { state.selectedContentProject = event.target.value; renderContentProject(); });
 $("#reload-content-button").addEventListener("click", loadContentProjects);
 $("#create-content-pr-button").addEventListener("click", createContentPullRequest);
+$("#add-content-media-button").addEventListener("click", addSelectedContentMedia);
 $("#load-more-images").addEventListener("click", () => loadR2Images({ append: true }));
 $("#r2-image-search").addEventListener("input", renderR2Images);
 $("#refresh-button").addEventListener("click", async () => {

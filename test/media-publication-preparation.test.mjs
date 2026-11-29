@@ -133,3 +133,18 @@ test("R2 Preview publication refuses to overwrite an existing object with differ
     await assert.rejects(() => uploadR2Previews({ root: f.root, config, runner }), /refusing overwrite/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
+
+test("Publication Preparation workflow is manual, candidate-only, attested, and dispatches the read-only gate", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/media-publication-preparation.yml", import.meta.url), "utf8");
+  for (const fragment of [
+    "workflow_dispatch:", "refs/heads/phase-3d/publishing-gate",
+    "actions/download-artifact@", "gh attestation verify",
+    "node scripts/media-publication-preparation.mjs stage-posters",
+    "node scripts/media-publication-preparation.mjs upload-previews",
+    "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
+    "verify_published_assets=true", "gh run watch"
+  ]) assert.ok(workflow.includes(fragment), "workflow missing " + fragment);
+  assert.ok(!workflow.includes("upload-all"));
+  assert.ok(!workflow.includes("wrangler deploy"));
+  assert.ok(!workflow.includes("deploy-pages"));
+});

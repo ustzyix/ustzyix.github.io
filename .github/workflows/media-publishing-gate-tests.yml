@@ -1,0 +1,36 @@
+name: Media Publishing Gate Tests
+
+on:
+  push:
+    branches: [phase-3d/publishing-gate]
+    paths:
+      - 'scripts/media-publishing-gate.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
+      - 'test/media-publishing-gate.test.mjs'
+      - '.github/workflows/media-lifecycle.yml'
+  pull_request:
+    branches: [phase-3d/manifest-source-sync]
+    paths:
+      - 'scripts/media-publishing-gate.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
+      - 'test/media-publishing-gate.test.mjs'
+      - '.github/workflows/media-lifecycle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  publishing-gate-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Phase 3D Publishing Gate
+        run: node --test test/media-publishing-gate.test.mjs test/media-lifecycle-orchestrator.test.mjs test/media-lifecycle-validator.test.mjs test/r2-storage.test.mjs

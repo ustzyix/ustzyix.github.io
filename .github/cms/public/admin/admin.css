@@ -5,3 +5,23 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .account-label{color:var(--muted);font:9px var(--mono);letter-spacing:.04em}.signout-form{margin:0}.signout-button{padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10px;cursor:pointer}.signout-button:hover{color:var(--text);border-color:rgba(255,255,255,.25)}.signout-form button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(max-width:640px){.account-label{display:none}.signout-button{padding:6px 8px;font-size:9px}}
+
+.r2-manager{margin:10px 0 36px;padding:18px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,rgba(255,255,255,.02),transparent 65%),var(--panel)}
+.r2-heading{margin:0 0 8px}
+.upload-controls{display:flex;align-items:center;gap:8px}
+.upload-button,.load-more-button{padding:9px 13px;border:1px solid rgba(255,255,255,.17);border-radius:7px;background:#222227;color:var(--text);font-size:11px;cursor:pointer}
+.upload-button:hover,.load-more-button:hover{background:#303036}
+.upload-button:disabled,.load-more-button:disabled{opacity:.55;cursor:wait}
+.r2-help{margin:0;color:var(--muted);font-size:10px;line-height:1.6}
+.r2-status{min-height:17px;margin:13px 0;color:var(--green);font:10px var(--mono)}
+.r2-image-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.r2-image-card{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#0c0c0f}
+.r2-image-preview{display:block;height:142px;background:#1a1a1e}
+.r2-image-preview img{width:100%;height:100%;object-fit:cover}
+.r2-image-meta{display:grid;gap:5px;padding:10px}
+.r2-image-meta strong{overflow:hidden;color:var(--text);font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.r2-image-meta span{overflow-wrap:anywhere;color:var(--dim);font:8px var(--mono);line-height:1.5}
+.load-more-button{display:block;margin:15px auto 0}
+.project-media-heading{margin-top:32px}
+@media(max-width:900px){.r2-image-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.r2-manager{padding:13px}.r2-heading{align-items:center}.r2-heading h2{font-size:17px}.upload-button{padding:8px 10px;font-size:10px}.r2-image-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.r2-image-preview{height:120px}.r2-image-meta{padding:8px}.r2-image-meta span{font-size:7px}}

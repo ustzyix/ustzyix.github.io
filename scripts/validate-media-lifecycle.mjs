@@ -111,6 +111,15 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
   if (!SHA1.test(source.tree || "")) errors.push("source.tree must be a full tree SHA");
   if (!SHA256.test(source.projectJsonSha256 || "")) errors.push("source.projectJsonSha256 must be SHA-256");
   if (!SHA256.test(source.manifestSha256 || "")) errors.push("source.manifestSha256 must be SHA-256");
+  if (!source.detailJsonSha256 || typeof source.detailJsonSha256 !== "object" || Array.isArray(source.detailJsonSha256)) {
+    errors.push("source.detailJsonSha256 must map detail JSON paths to SHA-256 values");
+  } else {
+    for (const [projectId, digest] of Object.entries(source.detailJsonSha256)) {
+      if (!/^[a-z0-9-]{1,64}$/.test(projectId) || !SHA256.test(digest)) {
+        errors.push("source.detailJsonSha256 contains an invalid project id or digest: " + projectId);
+      }
+    }
+  }
   if (typeof pipeline.version !== "string" || !pipeline.version) errors.push("pipeline.version is required");
   if (!Number.isSafeInteger(run.id) || run.id < 1) errors.push("run.id must be positive");
   if (!Number.isSafeInteger(run.attempt) || run.attempt < 1) errors.push("run.attempt must be positive");
@@ -121,6 +130,10 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
     if (env.GITHUB_SHA && source.commit !== env.GITHUB_SHA) errors.push("source.commit differs from GITHUB_SHA");
     if (source.projectJsonSha256 && source.projectJsonSha256 !== hash(await readFile(path.join(root, "data/projects.json")))) errors.push("projects.json SHA-256 mismatch");
     if (source.manifestSha256 && source.manifestSha256 !== hash(await readFile(path.join(root, "data/thumbs.js")))) errors.push("thumbs.js SHA-256 mismatch");
+    for (const [projectId, digest] of Object.entries(source.detailJsonSha256 || {})) {
+      const actual = hash(await readFile(path.join(root, "data", projectId + ".json")));
+      if (digest !== actual) errors.push(projectId + ".json SHA-256 mismatch");
+    }
   } catch (error) { errors.push("Git source lock verification failed: " + error.message); }
   return { errors, plan };
 }

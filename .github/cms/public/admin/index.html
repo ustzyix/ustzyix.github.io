@@ -22,7 +22,8 @@
         <button class="nav-item is-active" type="button" data-view="overview"><span class="nav-icon">◫</span>Overview</button>
         <button class="nav-item" type="button" data-view="projects"><span class="nav-icon">▦</span>Projects<span class="nav-count" id="nav-project-count">—</span></button>
         <button class="nav-item" type="button" data-view="media"><span class="nav-icon">▧</span>Media Library</button>
-        <button class="nav-item is-disabled" type="button" disabled aria-describedby="publishing-note"><span class="nav-icon">↗</span>Publishing<span class="soon">PHASE 5</span></button>
+        <button class="nav-item" type="button" data-view="content"><span class="nav-icon">✎</span>Content Editor</button>
+        <button class="nav-item" type="button" data-view="publishing"><span class="nav-icon">↗</span>Publishing</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="connection"><span class="status-dot"></span><span>R2 media</span><strong>CONNECTED</strong></div>
@@ -39,7 +40,7 @@
       <div class="content-wrap">
         <section class="notice" role="note">
           <span class="notice-icon">i</span>
-          <div><strong>Phase 4 · R2 Media Manager</strong><p>Authenticated image and video inventory is enabled. Uploads are additive; image deletion remains ownership-guarded, while video delete and overwrite are unavailable. Video derivatives and website publishing remain separate workflows.</p></div>
+          <div><strong>Phase 5 · Content Management</strong><p>Edit registered project metadata and media entries, then create a Draft Pull Request. Changes are never written directly to main or deployed automatically by this dashboard.</p></div>
         </section>
 
         <section class="view is-visible" id="view-overview" aria-labelledby="page-title">
@@ -100,12 +101,50 @@
           <div class="empty-state" id="media-empty" hidden>No media entries match this search.</div>
         </section>
 
+
+        <section class="view" id="view-content" aria-labelledby="content-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">REPOSITORY CONTENT</p><h1 id="content-title">Content Editor</h1><p class="page-description">Edit structured project data and prepare a reviewed publishing change.</p></div><span class="snapshot-tag">BRANCH + DRAFT PR</span></div>
+          <div class="content-editor-panel">
+            <div class="toolbar content-toolbar">
+              <label class="field-label" for="content-project-select">Project</label>
+              <select id="content-project-select" class="content-select"><option value="">Loading projects…</option></select>
+              <button class="text-button" id="reload-content-button" type="button">Reload from main</button>
+            </div>
+            <div class="content-fields">
+              <label class="field-label">Project title<input id="content-title-input" type="text" maxlength="160"/></label>
+              <label class="field-label">Subtitle<input id="content-sub-input" type="text" maxlength="160"/></label>
+              <label class="field-label">Year<input id="content-year-input" type="text" maxlength="80"/></label>
+            </div>
+            <label class="field-label" for="content-photos-json">Media entries (JSON)</label>
+            <textarea id="content-photos-json" class="content-json-editor" rows="18" spellcheck="false" aria-describedby="content-json-help"></textarea>
+            <p class="r2-help" id="content-json-help">Edit the photos array as JSON. Each entry needs a filename and title. Filenames must match the selected project's media type. No JavaScript execution is accepted.</p>
+            <div class="content-editor-actions"><button class="upload-button" id="create-content-pr-button" type="button">Validate &amp; create Draft PR</button></div>
+            <p class="r2-status" id="content-editor-status" role="status" aria-live="polite">Loading repository content…</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-publishing" aria-labelledby="publishing-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">GIT WORKFLOW</p><h1 id="publishing-title">Publishing</h1><p class="page-description">Review content changes through GitHub Pull Requests before they reach the live website.</p></div></div>
+          <div class="content-editor-panel">
+            <h2>Publishing workflow</h2>
+            <ol class="publishing-steps">
+              <li>Content is validated by the CMS Worker.</li>
+              <li>A dedicated branch and commit are created.</li>
+              <li>A Draft Pull Request is opened against <code>main</code>.</li>
+              <li>GitHub Actions checks the change.</li>
+              <li>After review, an authorized merge publishes through GitHub Pages.</li>
+            </ol>
+            <p class="r2-status" id="publishing-status" role="status" aria-live="polite">No publishing request in this session.</p>
+            <div id="publishing-result"></div>
+          </div>
+        </section>
+
         <section class="view" id="view-project-detail" aria-labelledby="detail-title" hidden>
           <button class="back-button" id="back-projects" type="button">← All projects</button>
           <div id="project-detail"></div>
         </section>
 
-        <footer class="footer"><span>USTZYIX CONTENT STUDIO</span><span>PHASE 4 · AUTHENTICATED · R2 MEDIA MANAGER · <span id="last-updated">—</span></span></footer>
+        <footer class="footer"><span>USTZYIX CONTENT STUDIO</span><span>PHASE 5 · AUTHENTICATED · CONTENT STUDIO · <span id="last-updated">—</span></span></footer>
         <p class="sr-only" id="status-message" role="status" aria-live="polite"></p>
       </div>
     </main>

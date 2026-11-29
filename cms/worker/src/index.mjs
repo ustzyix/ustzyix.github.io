@@ -314,7 +314,9 @@ export function detectImageContentType(bytes) {
 
 export function sanitizeImageFilename(value) {
   if (typeof value !== "string") return "image";
-  const leaf = value.replace(/\\/g, "/").split("/").pop() || "image";
+  let decoded = value;
+  try { decoded = decodeURIComponent(value); } catch {}
+  const leaf = decoded.replace(/\\/g, "/").split("/").pop() || "image";
   const cleaned = leaf.replace(/[\\u0000-\\u001f\\u007f]/g, "")
     .replace(/[^a-zA-Z0-9._ -]/g, "_")
     .replace(/^\\.+/, "")

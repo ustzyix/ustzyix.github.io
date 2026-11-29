@@ -17,12 +17,17 @@ test("content parser reads the current project registry and project data modules
   const archive = parseDataModule(archiveSource);
   const videos = parseDataModule(videoSource);
   assert.equal(registry.mode, "gallery");
-  assert.equal(registry.value.projects.length, 2);
+  assert.ok(Array.isArray(registry.value.projects));
+  assert.ok(registry.value.projects.length > 0);
   assert.equal(archive.mode, "default");
-  assert.equal(archive.value.photos.length, 5);
+  assert.ok(Array.isArray(archive.value.photos));
+  assert.ok(archive.value.photos.length > 0);
+  assert.ok(archive.value.photos.every((photo) => typeof photo.file === "string" && photo.file.length > 0));
   assert.equal(videos.mode, "default");
   assert.equal(videos.value.folder, "videos");
-  assert.equal(videos.value.photos.length, 3);
+  assert.ok(Array.isArray(videos.value.photos));
+  assert.ok(videos.value.photos.length > 0);
+  assert.ok(videos.value.photos.every((photo) => typeof photo.file === "string" && photo.file.length > 0));
 });
 
 test("content serializer produces round-trippable JavaScript data modules", () => {

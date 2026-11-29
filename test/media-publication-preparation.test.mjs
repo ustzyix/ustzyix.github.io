@@ -138,7 +138,7 @@ test("R2 Preview publication refuses to overwrite an existing object with differ
 test("Publication Preparation workflow is manual, candidate-only, attested, and dispatches the read-only gate", async () => {
   const workflow = await readFile(new URL("../.github/workflows/media-publication-preparation.yml", import.meta.url), "utf8");
   for (const fragment of [
-    "workflow_dispatch:", "refs/heads/phase-3d/publishing-gate",
+    "workflow_dispatch:", "refs/heads/phase-3d/publication-preparation",
     "actions/download-artifact@", "gh attestation verify",
     "node scripts/media-publication-preparation.mjs stage-posters",
     "node scripts/media-publication-preparation.mjs upload-previews",

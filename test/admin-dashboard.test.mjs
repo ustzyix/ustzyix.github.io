@@ -42,5 +42,5 @@ test("Phase 1 remains read-only and does not ship credentials or mutation APIs",
 });
 
 test("Project data paths are constrained before dynamic module loading", () => {
-  assert.match(script, /\^data\\\/[a-z0-9-\]\+\\\.js\$/i);
+  assert.ok(script.includes("^data\\\\/[a-z0-9-]+\\\\.js$"));
 });

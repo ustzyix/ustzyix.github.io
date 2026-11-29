@@ -22,7 +22,8 @@ on:
         description: 'Ignore cached outputs and regenerate all media'
         required: false
         type: boolean
-        default: false      verify_published_assets:
+        default: false
+      verify_published_assets:
         description: 'Run read-only R2 and Git checks after Preview and Poster assets have already been published'
         required: false
         type: boolean

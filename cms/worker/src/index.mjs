@@ -317,9 +317,11 @@ export function sanitizeImageFilename(value) {
   let decoded = value;
   try { decoded = decodeURIComponent(value); } catch {}
   const leaf = decoded.replace(/\\/g, "/").split("/").pop() || "image";
-  const cleaned = leaf.replace(/[\\u0000-\\u001f\\u007f]/g, "")
+  const cleaned = Array.from(leaf)
+    .filter((character) => character.charCodeAt(0) > 31 && character.charCodeAt(0) !== 127)
+    .join("")
     .replace(/[^a-zA-Z0-9._ -]/g, "_")
-    .replace(/^\\.+/, "")
+    .replace(/^[.]+/, "")
     .trim()
     .slice(0, 120);
   return cleaned || "image";

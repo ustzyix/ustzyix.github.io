@@ -424,7 +424,7 @@ function renderContentProject() {
 }
 function renderContentMediaOptions(project) {
   const select = $("#content-media-select");
-  if (!select) return;
+  if (!select || !project) return;
   select.replaceChildren();
   const placeholder = document.createElement("option");
   placeholder.value = "";

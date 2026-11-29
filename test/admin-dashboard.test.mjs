@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [landing, html, script, styles, docs] = await Promise.all([
+const [landing, html, script, styles, docs, phase3Docs] = await Promise.all([
   readFile(new URL("../admin/index.html", import.meta.url), "utf8"),
   readFile(new URL("../.github/cms/public/admin/index.html", import.meta.url), "utf8"),
   readFile(new URL("../.github/cms/public/admin/admin.js", import.meta.url), "utf8"),
   readFile(new URL("../.github/cms/public/admin/admin.css", import.meta.url), "utf8"),
-  readFile(new URL("../docs/cms-phase-2.md", import.meta.url), "utf8")
+  readFile(new URL("../docs/cms-phase-2.md", import.meta.url), "utf8"),
+  readFile(new URL("../docs/cms-phase-3.md", import.meta.url), "utf8")
 ]);
 
 test("GitHub Pages admin entry only links to the authenticated CMS Worker", () => {
@@ -43,4 +44,19 @@ test("CMS documentation records the single-account boundary and no-write scope",
   assert.match(docs, /single/);
   assert.match(docs, /no repository write/);
   assert.match(docs, /does not deploy the Worker/);
+});
+
+
+test("Media Library exposes the authenticated R2 image manager without delete controls", () => {
+  assert.match(html, /id="r2-image-grid"/);
+  assert.match(html, /id="image-file-input"/);
+  assert.match(html, /id="upload-image-button"/);
+  assert.match(html, /id="load-more-images"/);
+  assert.match(html, /image\/avif/);
+  assert.match(script, /\/api\/media\/images/);
+  assert.match(script, /X-CMS-Request/);
+  assert.match(script, /10 \* 1024 \* 1024/);
+  assert.doesNotMatch(html + script, /delete-image|remove-object|\/api\/media\/delete/);
+  assert.match(phase3Docs, /10 MB/);
+  assert.match(phase3Docs, /No delete/);
 });

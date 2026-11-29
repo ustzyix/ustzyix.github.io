@@ -24,6 +24,10 @@ jobs:
           node-version: 22
       - name: Test media runtime contracts
         run: node --test test/*.test.mjs
+      - name: Validate generated Open Graph stubs
+        run: |
+          node scripts/generate-og-stubs.mjs --check
+          node scripts/validate-og-stubs.mjs
       - name: Validate security policy
         run: node scripts/validate-security.mjs
       - name: Validate workflow dependency pins

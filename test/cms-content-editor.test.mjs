@@ -127,6 +127,9 @@ test("Content Studio exposes the structured editor, R2 media picker, and publish
   assert.match(js, /async function loadContentProjects/);
   assert.match(js, /async function createContentPullRequest/);
   assert.match(js, /function addSelectedContentMedia/);
+  assert.match(html, /id="add-blank-content-media-button"/);
+  assert.match(js, /function addBlankContentMedia/);
+  assert.match(js, /data-media-field="file"/);
   assert.match(js, /function renderContentMediaEntries/);
   assert.match(js, /data-exif-field/);
   assert.match(js, /data-media-action="up"/);

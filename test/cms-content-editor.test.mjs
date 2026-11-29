@@ -111,3 +111,19 @@ test("new media reference validation rejects paths and mismatched folders", asyn
     /invalid filename/
   );
 });
+
+
+test("Content Studio exposes the structured editor, R2 media picker, and publishing workflow", async () => {
+  const html = await readFile(new URL("../.github/cms/public/admin/index.html", import.meta.url), "utf8");
+  const js = await readFile(new URL("../.github/cms/public/admin/admin.js", import.meta.url), "utf8");
+  assert.match(html, /data-view="content"/);
+  assert.match(html, /data-view="publishing"/);
+  assert.match(html, /id="content-project-select"/);
+  assert.match(html, /id="content-photos-json"/);
+  assert.match(html, /id="content-media-select"/);
+  assert.match(html, /id="add-content-media-button"/);
+  assert.match(js, /async function loadContentProjects/);
+  assert.match(js, /async function createContentPullRequest/);
+  assert.match(js, /function addSelectedContentMedia/);
+  assert.match(js, /\/api\/content\/publish/);
+});

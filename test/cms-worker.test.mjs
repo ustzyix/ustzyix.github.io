@@ -98,12 +98,18 @@ function makeR2Bucket() {
     async list(options) {
       assert.equal(options.prefix, "images/");
       assert.equal(options.limit, 100);
+      assert.deepEqual(options.include, ["customMetadata"]);
       return {
         objects: [{
           key: "images/existing.jpg",
           size: 1234,
           uploaded: new Date("2026-11-29T00:00:00.000Z"),
           customMetadata: { originalName: "existing.jpg" }
+        }, {
+          key: "images/cms-123e4567-e89b-12d3-a456-426614174000.png",
+          size: 2048,
+          uploaded: new Date("2026-11-29T00:10:00.000Z"),
+          customMetadata: { originalName: "owned.png", source: "content-studio", uploadedBy: "ustzyix" }
         }],
         truncated: false,
         cursor: null
@@ -164,10 +170,11 @@ test("authenticated R2 image inventory returns only image metadata and public UR
   );
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.items.length, 1);
+  assert.equal(result.items.length, 2);
   assert.equal(result.items[0].key, "images/existing.jpg");
   assert.equal(result.items[0].url, publicR2Origin + "/images/existing.jpg");
   assert.equal(result.items[0].deletable, false);
+  assert.equal(result.items[1].deletable, true);
   assert.equal(result.hasMore, false);
 });
 

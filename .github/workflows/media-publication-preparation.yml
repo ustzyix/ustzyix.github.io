@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Artifact run ID must be numeric."; exit 1; }
-          run_json="$(gh run view "$ARTIFACT_RUN_ID" --json workflowName,headBranch,headSha,jobs)"
+          run_json="$(gh run view "$ARTIFACT_RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,headBranch,headSha,jobs)"
           workflow_name="$(jq -r '.workflowName' <<< "$run_json")"
           source_branch="$(jq -r '.headBranch' <<< "$run_json")"
           source_sha="$(jq -r '.headSha' <<< "$run_json")"

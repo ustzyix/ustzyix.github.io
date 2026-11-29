@@ -19,7 +19,7 @@ function readManifest(source) {
     if (!match) throw new Error("Missing " + name + " export");
     return JSON.parse(match[1]);
   };
-  return { version: source.match(/export\\s+const\\s+MEDIA_MANIFEST_VERSION\\s*=\\s*["']([a-f0-9]{40})["']/i)?.[1] || "", data: read("MEDIA_MANIFEST") };
+  return { version: "", data: read("MEDIA_MANIFEST") };
 }
 const filenameOf = item => typeof item === "string" ? item : (typeof item?.file === "string" ? item.file : "");
 const posterOf = (item, filename) => {
@@ -59,7 +59,8 @@ export async function verifyR2OriginalPreview({ baseUrl, filenames, fetcher = fe
   if (base.protocol !== "https:") throw new TypeError("R2 verification requires HTTPS");
   const objects = filenames.flatMap(name => {
     const stem = name.slice(0, name.lastIndexOf("."));
-    const originalType = name.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4";
+    const ext = name.slice(name.lastIndexOf(".")).toLowerCase();
+    const originalType = ({ ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".m4v": "video/x-m4v" })[ext] || "application/octet-stream";
     return [{ path: "videos/" + name, type: originalType }, { path: "videos/preview/" + stem + ".preview.mp4", type: "video/mp4" }];
   });
   const errors = [];

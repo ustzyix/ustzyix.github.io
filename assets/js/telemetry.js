@@ -28,10 +28,6 @@ function flush() {
   if (!queue.length || !initialized) return;
   const events = queue.splice(0, BATCH_SIZE);
   const body = JSON.stringify({ events });
-  try {
-    const blob = new Blob([body], { type: "application/json" });
-    if (navigator.sendBeacon?.(ENDPOINT, blob)) return;
-  } catch {}
   fetch(ENDPOINT, {
     method: "POST",
     body,

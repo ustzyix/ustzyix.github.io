@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
-  access, mkdir, readFile, readdir, rename, rm, stat
+  access, mkdir, readFile, readdir, rename, rm, stat, writeFile
 } from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

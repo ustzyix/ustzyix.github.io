@@ -49,8 +49,19 @@ export async function verifyR2Media({ plan, outputs, config, runner = defaultRun
     for (const item of plan.items) {
       const output = outputById.get(item.id);
       if (!output) throw new Error("Preview Manifest is missing " + item.id);
-      if (!item.r2Integrity || item.r2Integrity.sha256 !== item.originalSha256 || !Number.isSafeInteger(item.r2Integrity.contentLength)) {
+      if (!item.r2Integrity || item.r2Integrity.sha256 !== item.originalSha256 ||
+          !Number.isSafeInteger(item.r2Integrity.contentLength) || item.r2Integrity.contentLength < 1 ||
+          !["remote-metadata-sha256-matched", "downloaded-bytes-sha256"].includes(item.r2Integrity.verification)) {
         throw new Error("R2 Original integrity evidence is missing or inconsistent in Media Plan: " + item.id);
+      }
+      if (item.r2Integrity.remoteSha256 && item.r2Integrity.remoteSha256.toLowerCase() !== item.originalSha256) {
+        throw new Error("Locked R2 remote SHA-256 differs from Original digest: " + item.id);
+      }
+      if (item.r2Integrity.remoteSha256 && item.r2Integrity.verification !== "remote-metadata-sha256-matched") {
+        throw new Error("R2 integrity verification label does not match remote metadata: " + item.id);
+      }
+      if (!item.r2Integrity.remoteSha256 && item.r2Integrity.verification !== "downloaded-bytes-sha256") {
+        throw new Error("R2 integrity verification label is invalid for missing metadata: " + item.id);
       }
       const expected = [
         { key: item.originalKey, sha256: item.originalSha256, size: item.r2Integrity.contentLength, type: getR2ContentType(item.originalKey) },
@@ -163,6 +174,7 @@ export async function validateRuntimeReferences({ root = process.cwd(), plan }) 
   for (const project of registry.projects || []) {
     if (project?.type !== "gallery") continue;
     if (!/^[a-z0-9-]{1,64}$/.test(project.id || "")) throw new Error("Invalid Gallery project id: " + String(project.id));
+    if (project.data !== "data/" + project.id + ".js") errors.push("Registry compatibility data path mismatch for " + project.id);
     const jsonPath = path.join(root, "data", project.id + ".json");
     const wrapperPath = path.join(root, "data", project.id + ".js");
     await stat(wrapperPath);
@@ -179,6 +191,10 @@ export async function validateRuntimeReferences({ root = process.cwd(), plan }) 
       references.set(filename, { projectId: project.id, entry: typeof entry === "object" ? entry : {} });
       const stem = filename.slice(0, filename.lastIndexOf("."));
       const expectedPreview = resolveVideoPreview(filename, detail.folder, baseUrl);
+      const expectedOriginal = resolveMediaSource(filename, detail.folder, baseUrl);
+      const explicitOriginal = entry?.src || "";
+      const actualOriginal = explicitOriginal ? resolveMediaSource(explicitOriginal, detail.folder, baseUrl) : expectedOriginal;
+      if (actualOriginal !== expectedOriginal) errors.push(project.id + ".photos[" + index + "] Runtime Original does not resolve to its canonical R2 object.");
       const explicitPreview = entry?.preview || entry?.previewSrc || "";
       const actualPreview = explicitPreview
         ? resolveMediaSource(explicitPreview, detail.folder, baseUrl)

@@ -22,6 +22,10 @@ on:
         description: 'Ignore cached outputs and regenerate all media'
         required: false
         type: boolean
+        default: false      verify_published_assets:
+        description: 'Run read-only R2 and Git checks after Preview and Poster assets have already been published'
+        required: false
+        type: boolean
         default: false
 
 permissions:
@@ -308,9 +312,13 @@ jobs:
           SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
         run: |
           echo "Media lifecycle artifact attested for source commit $SOURCE_COMMIT."
+          echo "Artifact Ready is not Publishing Ready."
+          echo "Read-only R2/Git checks are opt-in and run only after Preview and Poster assets have already been published."
+          echo "Set workflow_dispatch input verify_published_assets=true to run those checks."
           echo "No Git publish, R2 upload, website deployment, or Production action is part of this workflow."
 
   verify-r2:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
     needs: [resolve-source, verify-artifact, attest-artifact]
     runs-on: ubuntu-24.04
     permissions:
@@ -335,6 +343,7 @@ jobs:
         run: node scripts/media-publishing-gate.mjs r2 .media-lifecycle-bundle/media-plan.json .media-lifecycle-bundle/preview-manifest.json
 
   verify-git:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
     needs: [resolve-source, verify-artifact, attest-artifact]
     runs-on: ubuntu-24.04
     permissions:
@@ -373,7 +382,7 @@ jobs:
         run: node scripts/media-publishing-gate.mjs runtime .media-lifecycle-bundle/media-plan.json
 
   deployment-gate:
-    if: always()
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
     needs: [verify-r2, verify-git, validate-runtime]
     runs-on: ubuntu-24.04
     permissions: {}

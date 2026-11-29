@@ -797,18 +797,18 @@ async function handleImageApi(request, env) {
   return textResponse("Method not allowed", 405, { Allow: "GET, POST, DELETE" });
 }
 
-async function handleContentApi(request, env) {
+async function handleContentApi(request, env, pathname) {
   const session = await readSession(request, env);
   if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
-  if (request.method === "GET") {
+  if (request.method === "GET" && pathname === "/api/content/projects") {
     try {
       return json(await loadContentSnapshot());
     } catch {
       return json({ error: "Repository content could not be loaded or parsed" }, 502);
     }
   }
-  if (request.method !== "POST") {
-    return textResponse("Method not allowed", 405, { Allow: "GET, POST" });
+  if (request.method !== "POST" || pathname !== "/api/content/publish") {
+    return textResponse("Method not allowed", 405, { Allow: pathname === "/api/content/projects" ? "GET" : "POST" });
   }
   const origin = request.headers.get("Origin");
   if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
@@ -923,7 +923,7 @@ export default {
       );
     }
     if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
-    if (url.pathname === "/api/content/projects" || url.pathname === "/api/content/publish") return handleContentApi(request, env);
+    if (url.pathname === "/api/content/projects" || url.pathname === "/api/content/publish") return handleContentApi(request, env, url.pathname);
     if (url.pathname === "/api/media/images") return handleImageApi(request, env);
     if (url.pathname === "/api/media/videos") return handleVideoApi(request, env);
 

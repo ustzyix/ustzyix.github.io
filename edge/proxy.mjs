@@ -1,4 +1,5 @@
 const ALLOWED_ORIGIN_HOST = "ustzyix.github.io";
+const TELEMETRY_API_ORIGIN = "https://ustzyix-github-io.nearzaaaaaa007.workers.dev";
 const FORWARDED_REQUEST_HEADERS = [
   "accept",
   "accept-language",
@@ -18,7 +19,7 @@ export const EDGE_CSP = [
   "media-src 'self' blob: https://*.r2.dev",
   "frame-src 'self'",
   "frame-ancestors 'none'",
-  "connect-src 'self'",
+  `connect-src 'self' ${TELEMETRY_API_ORIGIN}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'"

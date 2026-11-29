@@ -26,7 +26,7 @@ test("Protected Content Studio assets preserve the read-only project dashboard",
   assert.match(styles, /@media\(max-width:640px\)/);
   assert.match(script, /from "\.\.\/data\/projects\.js"/);
   assert.match(script, /safeProjectPath/);
-  assert.match(script, /requireSession\(\)\.then\(loadProjects\)/);
+  assert.match(script, /requireSession\(\)\.then\(async/);
   assert.match(script, /GALLERY\?\.projects/);
 });
 

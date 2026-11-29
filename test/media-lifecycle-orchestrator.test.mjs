@@ -53,6 +53,7 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
     "concurrency:", "cancel-in-progress: false", "resolve-source:", "validate-source:",
     "prepare-media:", "generate-media:", "verify-artifact:", "attest-artifact:",
     "artifact-ready:", "media-lifecycle-bundle", "actions/attest@", "actions/cache/restore@",
+    "node scripts/validate-media-lifecycle.mjs --pre-generation",
     "ref: ${{ needs.resolve-source.outputs.source_sha }}"
   ]) assert.ok(source.includes(fragment), "workflow missing " + fragment);
   assert.ok(!source.includes("upload-all"));

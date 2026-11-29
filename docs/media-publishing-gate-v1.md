@@ -11,10 +11,12 @@ resolve-source
   │         └─ generate-media
   │              └─ verify-artifact
   │                   └─ attest-artifact
-  │                        ├─ verify-r2
-  │                        ├─ verify-git
   │                        └─ validate-runtime
-  │                             └─ deployment-gate
+
+workflow_dispatch (verify_published_assets=true, after publication)
+  ├─ verify-r2 (read-only)
+  ├─ verify-git (read-only)
+  └─ deployment-gate
 ```
 
 ## R2 Verification
@@ -45,16 +47,19 @@ The validator checks:
 
 ## Deployment Gate
 
-The workflow's `deployment-gate` requires all three verification jobs to succeed and requires repository variable `PAGES_DEPLOYMENT_MODE=actions`. It reports readiness only.
+The R2 and Git publication checks are deliberately opt-in through `workflow_dispatch` input `verify_published_assets=true`. Normal PR runs stop at attested Artifact Ready and Runtime Reference Validation; they do not fail by checking remote Preview/Poster objects that this verification-only phase is not allowed to publish.
+
+After Preview is already present in R2 and Poster is already committed to the candidate Git tree, manually dispatch the workflow with `verify_published_assets=true`. The workflow then runs read-only R2/Git checks and the Deployment Gate. The gate requires all three verification jobs to succeed and repository variable `PAGES_DEPLOYMENT_MODE=actions`. It reports readiness only.
 
 **There is intentionally no deploy job.** GitHub Pages deployment mode has not yet been verified. If Pages is configured for branch-based deployment, GitHub Pages may publish from the configured branch independently of this workflow; this gate cannot intercept that mechanism. Do not merge a publishing change to `main` until the Pages source is confirmed as GitHub Actions and the eventual deployment job is explicitly wired to `needs: deployment-gate`.
 
 ## Current known blockers
 
 - `1000175719.mp4` previously had no remote SHA-256 metadata. The Orchestrator records a locally computed digest after a read-only download; the Phase 3D R2 gate independently re-reads and compares the remote bytes.
-- `videos/preview/1000175719.preview.mp4` is not yet confirmed present in R2.
-- `videos/posters/1000175719.webp` is not yet present in the candidate Git tree.
-- Therefore the current Publishing Gate is expected to block. It must not auto-repair or publish these assets.
+- `videos/preview/1000175719.preview.mp4` is absent from R2 (confirmed 404 by the read-only gate).
+- `videos/posters/1000175719.webp` is absent from the candidate Git tree (confirmed ENOENT by the Git gate).
+- These are publication prerequisites, not Orchestrator generation failures. The PR workflow must not run the post-publication gate before those assets are published.
+- The gate remains fail-closed when explicitly dispatched; it must not auto-repair or publish these assets.
 
 ## Safety boundary
 

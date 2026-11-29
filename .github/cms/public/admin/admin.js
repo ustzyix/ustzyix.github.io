@@ -436,6 +436,7 @@ $("#refresh-button").addEventListener("click", async () => {
   $("#status-message").textContent = "Reloading project data";
   await loadProjects();
   await loadR2Images();
+  await loadR2Videos();
   $("#refresh-button").disabled = false;
   $("#status-message").textContent = "Project data reloaded";
 });

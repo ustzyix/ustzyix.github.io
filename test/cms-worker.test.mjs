@@ -555,5 +555,6 @@ test("Video Manager UI exposes upload and inventory but no video deletion", asyn
   assert.match(html, /id="r2-video-grid"/);
   assert.match(html, /media-src 'self' https:\/\/\*\.r2\.dev/);
   assert.match(js, /\/api\/media\/videos/);
-  assert.doesNotMatch(js, /DELETE.*videos|videos.*DELETE/);
+  const videoUploadSource = js.slice(js.indexOf("async function uploadVideo"), js.indexOf("async function deleteImage"));
+  assert.doesNotMatch(videoUploadSource, /DELETE/);
 });

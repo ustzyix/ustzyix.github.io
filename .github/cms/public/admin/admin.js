@@ -277,8 +277,17 @@ function renderR2Videos() {
         <strong>${escapeHtml(item.name)}</strong>
         <span>${formatVideoBytes(item.size)} · ${escapeHtml(item.key)}</span>
         <span>${item.managedByCms ? "CMS upload" : "Existing R2 object"} · ${escapeHtml(item.contentType)}</span>
+        ${item.managedByCms
+          ? `<button class="delete-video-button" type="button" data-delete-video="${escapeHtml(item.key)}">Delete video</button>`
+          : `<span class="video-protected-label">Protected · not CMS-managed</span>`}
       </div>
     </article>`).join("");
+  target.querySelectorAll("[data-delete-video]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const item = state.r2Videos.find((entry) => entry.key === button.dataset.deleteVideo);
+      if (item) deleteVideo(item, button);
+    });
+  });
   $("#r2-video-empty").hidden = matching.length > 0;
   $("#r2-video-result-count").textContent = matching.length + " / " + state.r2Videos.length + " VIDEOS";
   $("#load-more-videos").hidden = !state.r2VideoHasMore;
@@ -361,6 +370,41 @@ async function uploadVideo(file) {
   } finally {
     button.disabled = false;
     $("#video-file-input").value = "";
+  }
+}
+
+async function deleteVideo(item, button) {
+  const confirmed = window.confirm(
+    "Permanently delete " + item.name + " from Cloudflare R2? This cannot be undone. If its public URL is used by the website, those links will break. Check references before continuing."
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  $("#video-upload-status").textContent = "Deleting " + item.name + "…";
+  try {
+    const endpoint = new URL("/api/media/videos", location.origin);
+    endpoint.searchParams.set("key", item.key);
+    const response = await fetch(endpoint, {
+      method: "DELETE",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json", "X-CMS-Request": "1" }
+    });
+    const result = await response.json();
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    if (!response.ok) throw new Error(result.error || "Video deletion failed");
+    state.r2Videos = state.r2Videos.filter((entry) => entry.key !== item.key);
+    state.r2VideoCursor = null;
+    state.r2VideoHasMore = false;
+    renderR2Videos();
+    await loadR2Videos();
+    $("#video-upload-status").textContent = "Deleted " + item.name + " from R2.";
+  } catch (error) {
+    $("#video-upload-status").textContent = error.message || "Video deletion failed";
+    button.disabled = false;
   }
 }
 

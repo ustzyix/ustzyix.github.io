@@ -54,6 +54,7 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
     "prepare-media:", "generate-media:", "verify-artifact:", "attest-artifact:",
     "artifact-ready:", "media-lifecycle-bundle", "actions/attest@", "actions/cache/restore@",
     "node scripts/validate-media-lifecycle.mjs --pre-generation",
+    "SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}",
     "ref: ${{ needs.resolve-source.outputs.source_sha }}"
   ]) assert.ok(source.includes(fragment), "workflow missing " + fragment);
   assert.ok(!source.includes("upload-all"));
@@ -91,6 +92,8 @@ test("Source Lock verifies commit, tree, registry, Manifest, and each Gallery de
     await writeFile(path.join(root, "media-plan.json"), JSON.stringify(plan));
     const valid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
     assert.deepEqual(valid.errors, []);
+    const validPullRequestLock = await validateSourceLock({ root, env: { GITHUB_SHA: "f".repeat(40), SOURCE_COMMIT: commit } });
+    assert.deepEqual(validPullRequestLock.errors, [], "explicit Source Commit must take precedence over PR merge SHA");
     await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({ folder: "videos", photos: [{ file: "changed.mp4" }] }));
     const invalid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
     assert.ok(invalid.errors.some(value => value.includes("videos-01.json SHA-256 mismatch")));

@@ -45,7 +45,7 @@ The output manifest records each file's path, size, and SHA-256. A separate arti
 - R2 is accessed only by the existing `download-videos` read-only mode, using read-only credentials.
 - No `upload-all`, `upload-previews`, R2 write credentials, Git push, or Pages deployment step exists.
 - The workflow refuses to run on `main`; pull-request runs from forks are skipped.
-- The current JSON/Manifest mismatch must be repaired through the reviewed data workflow before `prepare-media` can pass. The orchestrator fails closed; it does not silently add entries to `data/thumbs.js`.
+- The JSON/Manifest mismatch is repaired by the reviewed JSON-derived manifest synchronizer before `prepare-media` can pass. The pre-generation validator defers Git Poster checks because Posters are generated outputs; Artifact verification checks their hashes, and Phase 3D must require the final Poster in the candidate Git commit.
 - Existing `video-preview.yml` and `make-thumbs.yml` remain unchanged until the new orchestration path is proven and a later migration is approved.
 
 ## Rollout boundary

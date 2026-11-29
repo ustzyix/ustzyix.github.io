@@ -127,7 +127,8 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
     const head = git(root, ["rev-parse", "HEAD"]), tree = git(root, ["rev-parse", "HEAD^{tree}"]);
     if (source.commit && source.commit !== head) errors.push("source.commit differs from checked-out HEAD");
     if (source.tree && source.tree !== tree) errors.push("source.tree differs from checked-out tree");
-    if (env.GITHUB_SHA && source.commit !== env.GITHUB_SHA) errors.push("source.commit differs from GITHUB_SHA");
+    const expectedSourceCommit = env.SOURCE_COMMIT || env.GITHUB_SHA;
+    if (expectedSourceCommit && source.commit !== expectedSourceCommit) errors.push("source.commit differs from expected Source Commit");
     const registryBytes = await readFile(path.join(root, "data/projects.json"));
     if (source.projectJsonSha256 && source.projectJsonSha256 !== hash(registryBytes)) errors.push("projects.json SHA-256 mismatch");
     const registry = JSON.parse(registryBytes);
@@ -140,6 +141,20 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
       if (!expectedDetailIds.includes(projectId)) errors.push("Source Lock contains an unreferenced Gallery detail digest: " + projectId);
     }
     if (source.manifestSha256 && source.manifestSha256 !== hash(await readFile(path.join(root, "data/thumbs.js")))) errors.push("thumbs.js SHA-256 mismatch");
+    if (source.r2IntegrityManifestSha256) {
+      let integrityBytes = null;
+      for (const candidate of [
+        path.join(root, ".media-input", "r2-source-integrity.json"),
+        path.join(root, ".r2-source-integrity.json")
+      ]) {
+        try { integrityBytes = await readFile(candidate); break; }
+        catch (error) { if (error.code !== "ENOENT") throw error; }
+      }
+      if (!integrityBytes) errors.push("R2 source integrity manifest is missing from the locked input artifact");
+      else if (hash(integrityBytes) !== source.r2IntegrityManifestSha256) errors.push("R2 source integrity manifest SHA-256 mismatch");
+    } else if (env.REQUIRE_R2_SOURCE_INTEGRITY === "1") {
+      errors.push("Source Lock is missing r2IntegrityManifestSha256");
+    }
     for (const [projectId, digest] of Object.entries(source.detailJsonSha256 || {})) {
       const actual = hash(await readFile(path.join(root, "data", projectId + ".json")));
       if (digest !== actual) errors.push(projectId + ".json SHA-256 mismatch");
@@ -148,7 +163,7 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
   return { errors, plan };
 }
 
-export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, planPath = "media-plan.json", fetcher = fetch } = {}) {
+export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, requirePosters = true, planPath = "media-plan.json", fetcher = fetch } = {}) {
   const errors = [], warnings = [], details = {}, videos = [];
   const registry = JSON.parse(await readFile(path.join(root, "data/projects.json"), "utf8"));
   for (const project of registry.projects || []) {
@@ -165,8 +180,9 @@ export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, pl
   const parsed = readManifest(await readFile(path.join(root, "data/thumbs.js"), "utf8"));
   const parity = validateJsonManifest({ registry, details, manifest: parsed.data });
   errors.push(...parity.errors); warnings.push(...parity.warnings);
-  const posters = await validateGitPosters({ root, videos });
+  const posters = requirePosters ? await validateGitPosters({ root, videos }) : { checked: [], errors: [] };
   errors.push(...posters.errors);
+  if (!requirePosters) warnings.push("Git Poster verification deferred until generated outputs are available.");
   let r2 = null;
   if (verifyR2) {
     r2 = await verifyR2OriginalPreview({ baseUrl: process.env.MEDIA_STORAGE_BASE_URL, filenames: [...new Set(videos.map(v => v.filename))], fetcher });
@@ -179,7 +195,7 @@ export async function validateMediaLifecycle({ root = ROOT, verifyR2 = false, pl
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = await validateMediaLifecycle({ verifyR2: process.argv.includes("--verify-r2") });
+  const result = await validateMediaLifecycle({ verifyR2: process.argv.includes("--verify-r2"), requirePosters: !process.argv.includes("--pre-generation") });
   console.log("Media lifecycle validation: " + result.errors.length + " error(s), " + result.warnings.length + " warning(s).");
   for (const value of result.warnings) console.warn("WARN: " + value);
   for (const value of result.errors) console.error("ERROR: " + value);

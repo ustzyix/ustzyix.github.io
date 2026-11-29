@@ -5,19 +5,22 @@ const ENDPOINT = "/__telemetry/v1/events";
 const MAX_QUEUE = 20;
 const BATCH_SIZE = 10;
 const queue = [];
+const vitals = { LCP: 0, CLS: 0, INP: 0 };
+const interactions = new Map();
 let flushTimer = 0;
 let initialized = false;
 
 function projectId() {
   let id = "archive-01";
-  try { id = decodeURIComponent(location.hash.replace(/^#/, "")) || id; } catch {}
+  try {
+    id = decodeURIComponent(location.hash.replace(/^#/, "")) || id;
+  } catch {}
   return PROJECT_IDS.has(id) ? id : "archive-01";
 }
 
 function enqueue(type, metric = "", value = 0) {
   if (!initialized || queue.length >= MAX_QUEUE) return;
-  const event = { type, projectId: projectId(), metric, value };
-  queue.push(event);
+  queue.push({ type, projectId: projectId(), metric, value });
   if (queue.length >= BATCH_SIZE) flush();
   else if (!flushTimer) flushTimer = setTimeout(flush, 3000);
 }
@@ -27,10 +30,9 @@ function flush() {
   flushTimer = 0;
   if (!queue.length || !initialized) return;
   const events = queue.splice(0, BATCH_SIZE);
-  const body = JSON.stringify({ events });
   fetch(ENDPOINT, {
     method: "POST",
-    body,
+    body: JSON.stringify({ events }),
     headers: { "Content-Type": "application/json" },
     credentials: "omit",
     cache: "no-store",
@@ -39,21 +41,47 @@ function flush() {
 }
 
 function observeVitals() {
-  if (!("PerformanceObserver" in window)) return;
-  const sample = Math.random() < 0.25;
-  if (!sample) return;
-  for (const [entryType, metric] of [["largest-contentful-paint", "LCP"], ["layout-shift", "CLS"], ["event", "INP"]]) {
+  if (!("PerformanceObserver" in window) || Math.random() >= 0.25) return;
+  const observers = [
+    ["largest-contentful-paint", "LCP"],
+    ["layout-shift", "CLS"],
+    ["event", "INP"]
+  ];
+  for (const [entryType, metric] of observers) {
     try {
       const observer = new PerformanceObserver((list) => {
-        const entries = list.getEntries();
-        if (!entries.length) return;
-        const entry = entries[entries.length - 1];
-        if (metric === "CLS" && entry.hadRecentInput) return;
-        const value = metric === "LCP" ? entry.startTime : metric === "CLS" ? entry.value : entry.duration;
-        if (Number.isFinite(value) && value >= 0) enqueue("web_vital", metric, Math.round(value * 100) / 100);
+        for (const entry of list.getEntries()) {
+          if (metric === "LCP") {
+            vitals.LCP = Math.max(vitals.LCP, entry.startTime);
+          } else if (metric === "CLS") {
+            if (!entry.hadRecentInput) vitals.CLS += entry.value;
+          } else if (entry.interactionId) {
+            interactions.set(
+              entry.interactionId,
+              Math.max(interactions.get(entry.interactionId) || 0, entry.duration)
+            );
+          }
+        }
       });
-      observer.observe({ type: entryType, buffered: true, ...(entryType === "event" ? { durationThreshold: 40 } : {}) });
+      observer.observe({
+        type: entryType,
+        buffered: true,
+        ...(entryType === "event" ? { durationThreshold: 40 } : {})
+      });
     } catch {}
+  }
+}
+
+function flushVitals() {
+  const durations = [...interactions.values()].sort((a, b) => b - a);
+  if (durations.length) {
+    const index = Math.min(Math.floor(durations.length * 0.02), durations.length - 1);
+    vitals.INP = durations[index];
+  }
+  interactions.clear();
+  for (const [metric, value] of Object.entries(vitals)) {
+    if (value > 0) enqueue("web_vital", metric, Math.round(value * 100) / 100);
+    vitals[metric] = 0;
   }
 }
 
@@ -70,9 +98,15 @@ function init() {
   }, true);
   addEventListener("unhandledrejection", () => enqueue("unhandled_rejection"));
   addEventListener("ustzyix:project-load-error", () => enqueue("project_load_error"));
-  addEventListener("pagehide", flush);
+  addEventListener("pagehide", () => {
+    flushVitals();
+    flush();
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flush();
+    if (document.visibilityState === "hidden") {
+      flushVitals();
+      flush();
+    }
   });
   observeVitals();
 }

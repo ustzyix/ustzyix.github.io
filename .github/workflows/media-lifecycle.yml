@@ -95,7 +95,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
           R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
-        run: node scripts/r2-storage.mjs download-videos
+        run: node scripts/r2-storage.mjs download-videos --allow-missing-sha256
       - name: Create Source-Locked Media Plan
         id: plan
         env:
@@ -122,6 +122,7 @@ jobs:
             const name = path.basename(item.originalKey);
             await copyFile(path.join('videos', name), path.join('.media-input/originals', name));
           }
+          await copyFile('.r2-source-integrity.json', '.media-input/r2-source-integrity.json');
           NODE
           node scripts/artifact-manifest.mjs create .ci-media-input-manifest.json .media-input media-plan.json
       - name: Upload source-locked media inputs
@@ -160,6 +161,7 @@ jobs:
         env:
           GITHUB_SHA: ${{ needs.resolve-source.outputs.source_sha }}
           REQUIRE_MEDIA_SOURCE_LOCK: '1'
+          REQUIRE_R2_SOURCE_INTEGRITY: '1'
         run: node scripts/validate-media-lifecycle.mjs
       - name: Restore idempotent media cache
         if: ${{ !inputs.force_rebuild }}
@@ -259,6 +261,14 @@ jobs:
             }
             if (!/^[a-f0-9]{64}$/.test(output.previewSha256) || !/^[a-f0-9]{64}$/.test(output.posterSha256)) {
               throw new Error('Generated output hash missing: ' + input.id);
+            }
+            if (!input.r2Integrity || input.r2Integrity.sha256 !== input.originalSha256 ||
+                input.r2Integrity.contentLength < 1 ||
+                !['remote-metadata-sha256-matched', 'downloaded-bytes-sha256'].includes(input.r2Integrity.verification)) {
+              throw new Error('Read-only R2 source integrity provenance missing or invalid: ' + input.id);
+            }
+            if (input.r2Integrity.remoteSha256 && input.r2Integrity.remoteSha256 !== input.originalSha256) {
+              throw new Error('Remote R2 SHA-256 metadata mismatch: ' + input.id);
             }
           }
           console.log('Artifact provenance and source lock verified.');

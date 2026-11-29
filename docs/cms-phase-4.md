@@ -24,7 +24,7 @@ The API returns object key, display filename, size, upload timestamp, content ty
 - Supported formats: MP4 and WebM.
 - Maximum file size: 100 MB per upload.
 - The browser sends the file as a request body; the Worker reads only the initial signature bytes before streaming the remaining body to R2. The complete video is not buffered in Worker memory.
-- The Worker requires a valid Content-Length and enforces that the streamed byte count matches it.
+- The Worker requires a valid Content-Length, wraps the validated stream in Cloudflare's FixedLengthStream for the R2 binding, and enforces that the streamed byte count matches it.
 - MP4 `ftyp` and WebM EBML signatures are checked against the declared MIME type.
 - The filename extension must match the declared format.
 - Filenames are sanitized and stored under `videos/<original-filename>`.

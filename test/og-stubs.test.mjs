@@ -8,7 +8,9 @@ test("every project declares complete, local share metadata", () => {
   for (const project of GALLERY.projects) {
     assert.match(project.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     assert.ok(project.share.description.length > 20);
-    assert.ok(project.share.image.startsWith("/"));
+    assert.ok(project.share.image.startsWith("/og/"));
+    assert.ok(project.share.image.endsWith(".jpg"));
+    assert.ok(project.share.imageSource.startsWith("/"));
     assert.ok(project.share.imageAlt.length > 5);
   }
 });

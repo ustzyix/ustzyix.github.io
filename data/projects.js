@@ -1,5 +1,6 @@
 /* ==========================================================
    ustzyix — Project Index
+   OG image sources are local assets; generated JPEGs are published under /og.
    ========================================================== */
 export const GALLERY = {
   projects: [
@@ -13,7 +14,8 @@ export const GALLERY = {
       data: "data/archive-01.js",
       share: {
         description: "A curated still-image archive exploring color, light, and atmosphere.",
-        image: "/images/IMG_5755 (2).jpg",
+        image: "/og/archive-01.jpg",
+        imageSource: "/thumbs/IMG_5755 (2).webp",
         imageAlt: "Crimson-toned still from the ustzyix visual archive"
       }
     },
@@ -27,7 +29,8 @@ export const GALLERY = {
       data: "data/videos-01.js",
       share: {
         description: "A motion archive featuring selected video editing and visual experiments.",
-        image: "/videos/posters/008.END_1.webp",
+        image: "/og/videos-01.jpg",
+        imageSource: "/videos/posters/008.END_1.webp",
         imageAlt: "Preview frame from the ustzyix Motion archive"
       }
     }

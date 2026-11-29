@@ -73,8 +73,8 @@ jobs:
           persist-credentials: false
       - name: Validate JSON Schema
         run: node scripts/validate-content-schema.mjs
-      - name: Validate JSON, Manifest, and Git Posters
-        run: node scripts/validate-media-lifecycle.mjs
+      - name: Validate JSON and Manifest before media generation
+        run: node scripts/validate-media-lifecycle.mjs --pre-generation
 
   prepare-media:
     outputs:

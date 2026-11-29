@@ -1,0 +1,13 @@
+name = "ustzyix-content-studio"
+main = "src/index.mjs"
+compatibility_date = "2026-11-29"
+workers_dev = true
+
+[vars]
+CMS_SITE_ORIGIN = "https://ustzyix.github.io"
+CMS_WORKER_ORIGIN = "https://ustzyix-content-studio.nearzaaaaaa007.workers.dev"
+
+[assets]
+directory = "../../.github/cms/public"
+binding = "ASSETS"
+run_worker_first = true

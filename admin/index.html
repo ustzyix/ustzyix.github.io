@@ -2,81 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="robots" content="noindex,nofollow"/>
-  <meta name="theme-color" content="#09090b"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://*.r2.dev data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"/>
-  <title>Content Studio — ustzyix</title>
-  <link rel="stylesheet" href="./admin.css"/>
-  <script type="module" src="./admin.js"></script>
+  <meta name="referrer" content="no-referrer"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'"/>
+  <title>Content Studio — secure access</title>
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" aria-label="Admin navigation">
-      <a class="brand" href="../" aria-label="Return to website">
-        <span class="brand-mark">u.</span>
-        <span><strong>ustzyix</strong><small>CONTENT STUDIO</small></span>
-      </a>
-      <div class="workspace-label">WORKSPACE</div>
-      <nav class="nav-list">
-        <button class="nav-item is-active" type="button" data-view="overview"><span class="nav-icon">◫</span>Overview</button>
-        <button class="nav-item" type="button" data-view="projects"><span class="nav-icon">▦</span>Projects<span class="nav-count" id="nav-project-count">—</span></button>
-        <button class="nav-item" type="button" data-view="media"><span class="nav-icon">▧</span>Media Library</button>
-        <button class="nav-item is-disabled" type="button" disabled aria-describedby="publishing-note"><span class="nav-icon">↗</span>Publishing<span class="soon">PHASE 5</span></button>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="connection"><span class="status-dot"></span><span>Repository data</span><strong>READ ONLY</strong></div>
-        <a class="site-link" href="../">← View live website</a>
-      </div>
-    </aside>
-
-    <main class="main-area">
-      <header class="topbar">
-        <div class="breadcrumbs"><span>WORKSPACE</span><span class="crumb-sep">/</span><strong id="current-section">Overview</strong></div>
-        <div class="top-actions"><span class="branch-label"><span class="branch-dot"></span>MAIN CONTENT SNAPSHOT</span><button class="icon-button" id="refresh-button" type="button" aria-label="Reload project data" title="Reload data">↻</button></div>
-      </header>
-
-      <div class="content-wrap">
-        <section class="notice" role="note">
-          <span class="notice-icon">i</span>
-          <div><strong>Phase 1 · Read-only foundation</strong><p>This dashboard currently reads public project data. Sign-in, account restriction, editing, uploads and publishing are not enabled yet. Do not enter credentials here.</p></div>
-        </section>
-
-        <section class="view is-visible" id="view-overview" aria-labelledby="page-title">
-          <div class="page-heading"><div><p class="eyebrow">CONTENT OPERATIONS</p><h1 id="page-title">Overview</h1><p class="page-description">A central view of the content currently published in the repository.</p></div><span class="snapshot-tag">LIVE REPOSITORY DATA</span></div>
-          <div class="stats-grid">
-            <article class="stat-card"><span class="stat-label">PROJECTS</span><strong class="stat-value" id="stat-projects">—</strong><span class="stat-foot">Registered collections</span></article>
-            <article class="stat-card"><span class="stat-label">MEDIA ITEMS</span><strong class="stat-value" id="stat-media">—</strong><span class="stat-foot">Images and videos in project data</span></article>
-            <article class="stat-card"><span class="stat-label">IMAGES</span><strong class="stat-value" id="stat-images">—</strong><span class="stat-foot">Still-image entries</span></article>
-            <article class="stat-card"><span class="stat-label">VIDEOS</span><strong class="stat-value" id="stat-videos">—</strong><span class="stat-foot">Motion entries</span></article>
-          </div>
-          <div class="section-heading"><div><p class="eyebrow">CURRENT COLLECTIONS</p><h2>Projects</h2></div><button class="text-button" type="button" data-go="projects">View all projects ↗</button></div>
-          <div class="project-grid" id="overview-projects"></div>
-        </section>
-
-        <section class="view" id="view-projects" aria-labelledby="projects-title" hidden>
-          <div class="page-heading"><div><p class="eyebrow">CONTENT STRUCTURE</p><h1 id="projects-title">Projects</h1><p class="page-description">Collections registered in <code>data/projects.js</code>.</p></div></div>
-          <div class="toolbar"><label class="search-box"><span>⌕</span><input id="project-search" type="search" placeholder="Search projects…" autocomplete="off"/></label><span class="result-count" id="project-result-count"></span></div>
-          <div class="project-grid" id="all-projects"></div>
-          <div class="empty-state" id="projects-empty" hidden>No projects match this search.</div>
-        </section>
-
-        <section class="view" id="view-media" aria-labelledby="media-title" hidden>
-          <div class="page-heading"><div><p class="eyebrow">ASSET INVENTORY</p><h1 id="media-title">Media Library</h1><p class="page-description">A read-only inventory of media entries declared by each project.</p></div></div>
-          <div class="toolbar"><label class="search-box"><span>⌕</span><input id="media-search" type="search" placeholder="Search media or project…" autocomplete="off"/></label><span class="result-count" id="media-result-count"></span></div>
-          <div class="media-list" id="media-list"></div>
-          <div class="empty-state" id="media-empty" hidden>No media entries match this search.</div>
-        </section>
-
-        <section class="view" id="view-project-detail" aria-labelledby="detail-title" hidden>
-          <button class="back-button" id="back-projects" type="button">← All projects</button>
-          <div id="project-detail"></div>
-        </section>
-
-        <footer class="footer"><span>USTZYIX CONTENT STUDIO</span><span>PHASE 1 · READ ONLY · <span id="last-updated">—</span></span></footer>
-        <p class="sr-only" id="status-message" role="status" aria-live="polite"></p>
-      </div>
-    </main>
-  </div>
+  <main>
+    <h1>Content Studio</h1>
+    <p>The dashboard has moved to its authenticated Cloudflare Worker endpoint. GitHub Pages cannot enforce account-level access control.</p>
+    <a href="https://ustzyix-content-studio.nearzaaaaaa007.workers.dev/admin/">Continue to secure Content Studio</a>
+  </main>
 </body>
 </html>

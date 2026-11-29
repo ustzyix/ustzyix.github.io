@@ -3,6 +3,17 @@ import { GALLERY } from "../data/projects.js";
 const $ = (selector, root = document) => root.querySelector(selector);
 const state = { projects: [], media: [], activeProject: null, view: "overview" };
 
+async function requireSession() {
+  const response = await fetch("/auth/session", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+  if (!response.ok) {
+    location.replace("/auth/login");
+    throw new Error("Authentication required");
+  }
+  const result = await response.json();
+  if (!result.authenticated || !result.user?.login) throw new Error("Invalid session response");
+  $("#account-label").textContent = "@" + result.user.login;
+}
+
 function safeProjectPath(value) {
   return typeof value === "string" && /^data\/[a-z0-9-]+\.js$/i.test(value);
 }
@@ -165,7 +176,7 @@ $("#refresh-button").addEventListener("click", async () => {
   $("#refresh-button").disabled = false;
   $("#status-message").textContent = "Project data reloaded";
 });
-loadProjects().catch(() => {
+requireSession().then(loadProjects).catch(() => {
   $("#status-message").textContent = "Project data could not be loaded";
   $("#overview-projects").innerHTML = '<p class="empty-state">Unable to load project registry. Check the repository data modules.</p>';
 });

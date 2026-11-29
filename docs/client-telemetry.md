@@ -99,6 +99,8 @@ The dashboard requests the aggregate summary from the Worker API using the Beare
 
 ## Retention and Cron
 
+**Retention period: 90 days. Scheduled cleanup: daily at 03:23 UTC (Cron expression: `23 3 * * *`).**
+
 The application retention policy is **90 days**. The live Worker has the Cron expression:
 
 - Cron: `23 3 * * *`

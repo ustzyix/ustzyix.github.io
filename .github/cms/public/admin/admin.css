@@ -12,7 +12,7 @@
 .upload-button,.load-more-button{padding:9px 13px;border:1px solid rgba(255,255,255,.17);border-radius:7px;background:#222227;color:var(--text);font-size:11px;cursor:pointer}
 .upload-button:hover,.load-more-button:hover{background:#303036}
 .upload-button:disabled,.load-more-button:disabled{opacity:.55;cursor:wait}
-.r2-help{margin:0;color:var(--muted);font-size:10px;line-height:1.6}
+.r2-help{margin:0;color:var(--muted);font-size:10px;line-height:1.6}.r2-toolbar{margin:12px 0 15px}.r2-toolbar .search-box{height:34px}
 .r2-status{min-height:17px;margin:13px 0;color:var(--green);font:10px var(--mono)}
 .r2-image-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
 .r2-image-card{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#0c0c0f}

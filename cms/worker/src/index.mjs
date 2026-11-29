@@ -1,4 +1,5 @@
 import { loadContentSnapshot, publishContentUpdate } from "./github-publisher.mjs";
+import { validateNewMediaReferences } from "./content-editor.mjs";
 const SESSION_COOKIE = "__Host-cms_session";
 const STATE_COOKIE = "__Host-cms_oauth_state";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -854,6 +855,16 @@ async function handleContentApi(request, env, pathname) {
     return json({ error: error instanceof RangeError ? error.message : "Invalid content update JSON" }, error instanceof RangeError ? 413 : 400);
   }
   try {
+    if (!env.MEDIA_BUCKET) return json({ error: "R2 media storage is not configured" }, 503);
+    const snapshot = await loadContentSnapshot();
+    const currentProject = snapshot.projects.find((project) => project.id === payload?.projectId);
+    if (!currentProject) return json({ error: "Project is not registered for editing" }, 400);
+    await validateNewMediaReferences(
+      currentProject.photos,
+      payload.photos,
+      currentProject.folder,
+      env.MEDIA_BUCKET
+    );
     const result = await publishContentUpdate(env, payload);
     return json({ published: false, pullRequestCreated: true, ...result }, 201);
   } catch (error) {

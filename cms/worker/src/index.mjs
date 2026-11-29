@@ -402,10 +402,13 @@ async function listR2Images(request, env, session) {
         url: imageObjectUrl(origin, object.key),
         deletable: isCmsManagedImage(object, session.login)
       }));
+    const nextCursor = result.truncated && result.cursor && result.cursor !== cursor
+      ? result.cursor
+      : null;
     return json({
       items,
-      hasMore: Boolean(result.truncated && result.cursor),
-      nextCursor: result.truncated ? result.cursor || null : null
+      hasMore: Boolean(nextCursor),
+      nextCursor
     });
   } catch {
     return json({ error: "R2 image inventory could not be loaded" }, 502);

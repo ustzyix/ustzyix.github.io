@@ -58,5 +58,5 @@ test("Media Library exposes the authenticated R2 image manager without delete co
   assert.match(script, /10 \* 1024 \* 1024/);
   assert.doesNotMatch(html + script, /delete-image|remove-object|\/api\/media\/delete/);
   assert.match(phase3Docs, /10 MB/);
-  assert.match(phase3Docs, /No delete/);
+  assert.match(phase3Docs, /deleting R2 objects/);
 });

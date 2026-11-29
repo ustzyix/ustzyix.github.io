@@ -126,6 +126,12 @@ function redirect(location, status = 302, headers = {}) {
   return new Response(null, { status, headers: { Location: location, ...headers } });
 }
 
+function redirectWithCookies(location, status, cookies) {
+  const headers = new Headers({ Location: location });
+  for (const value of cookies) headers.append("Set-Cookie", value);
+  return new Response(null, { status, headers });
+}
+
 function authUnavailable() {
   return json({ error: "CMS authentication is not configured" }, 503);
 }
@@ -241,9 +247,11 @@ async function finishLogin(request, env) {
       exp: now + SESSION_TTL_SECONDS
     }, env.CMS_SESSION_SECRET);
 
-    return redirect(new URL("/admin/", env.CMS_WORKER_ORIGIN).toString(), 303, {
-      "Set-Cookie": cookie(SESSION_COOKIE, sessionToken, SESSION_TTL_SECONDS) + ", " + clearCookie(STATE_COOKIE)
-    });
+    return redirectWithCookies(
+      new URL("/admin/", env.CMS_WORKER_ORIGIN).toString(),
+      303,
+      [cookie(SESSION_COOKIE, sessionToken, SESSION_TTL_SECONDS), clearCookie(STATE_COOKIE)]
+    );
   } catch {
     return textResponse("GitHub authorization could not be completed.", 502, { "Set-Cookie": clearCookie(STATE_COOKIE) });
   }
@@ -329,9 +337,11 @@ export default {
     if (url.pathname === "/auth/logout" && request.method === "POST") {
       const origin = request.headers.get("Origin");
       if (!origin || origin !== env.CMS_WORKER_ORIGIN) return textResponse("Invalid origin", 403);
-      return redirect("/auth/signed-out", 303, {
-        "Set-Cookie": clearCookie(SESSION_COOKIE) + ", " + clearCookie(STATE_COOKIE)
-      });
+      return redirectWithCookies(
+        "/auth/signed-out",
+        303,
+        [clearCookie(SESSION_COOKIE), clearCookie(STATE_COOKIE)]
+      );
     }
     if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
 

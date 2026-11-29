@@ -121,6 +121,10 @@
                 <select id="content-media-select" class="content-select"><option value="">Select an R2 object…</option></select>
                 <button class="text-button" id="add-content-media-button" type="button">Add to project</button>
               </div>
+              <div class="content-media-controls content-media-blank-control">
+                <button class="text-button" id="add-blank-content-media-button" type="button">+ Create blank entry</button>
+                <span class="r2-help">Create the metadata form first, then select its R2 source below.</span>
+              </div>
               <p class="r2-help">Choose an uploaded R2 image or video. Content Studio inserts the exact stored object filename into the project data; the live site resolves it using the configured R2 media origin.</p>
             </div>
             <section class="content-media-editor" aria-labelledby="content-media-heading">
@@ -129,7 +133,7 @@
                 <span class="media-entry-count" id="content-media-count">0 ITEMS</span>
               </div>
               <div id="content-media-list" class="content-media-list" aria-live="polite"></div>
-              <p class="empty-state" id="content-media-empty" hidden>No media entries yet. Select an object from R2 above to add one.</p>
+              <p class="empty-state" id="content-media-empty" hidden>No media entries yet. Add an existing R2 object or create a blank entry.</p>
             </section>
             <details class="content-advanced-json">
               <summary>Advanced JSON (optional)</summary>

@@ -24,13 +24,35 @@ test("collector accepts allowlisted events and writes aggregates only", async ()
   const bindings = env();
   const response = await handleTelemetryRequest(new Request("https://gallery.example/__telemetry/v1/events", {
     method: "POST",
-    headers: { Origin: "https://gallery.example", "Content-Type": "application/json" },
+    headers: { Origin: "https://ustzyix.github.io", "Content-Type": "application/json" },
     body: JSON.stringify({ events: [{ type: "web_vital", projectId: "videos-01", metric: "LCP", value: 1234 }] })
   }), bindings);
   assert.equal(response.status, 202);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://ustzyix.github.io");
   assert.equal(bindings.writes.length, 1);
   assert.deepEqual(bindings.writes[0].values.slice(1, 5), ["videos-01", "web_vital", "LCP", 1234]);
   assert.doesNotMatch(bindings.writes[0].sql, /url|referrer|user_agent|visitor_id|ip_address/i);
+});
+
+test("collector preflight allows only the configured site origin and required headers", async () => {
+  const preflight = await handleTelemetryRequest(new Request("https://worker.example/__telemetry/v1/events", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://ustzyix.github.io",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type"
+    }
+  }), env());
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "https://ustzyix.github.io");
+  assert.match(preflight.headers.get("Access-Control-Allow-Methods"), /POST/);
+  assert.match(preflight.headers.get("Access-Control-Allow-Headers"), /Content-Type/);
+
+  const denied = await handleTelemetryRequest(new Request("https://worker.example/__telemetry/v1/events", {
+    method: "OPTIONS",
+    headers: { Origin: "https://attacker.example" }
+  }), env());
+  assert.equal(denied.status, 403);
 });
 
 test("collector rejects cross-origin requests and unknown fields", async () => {
@@ -45,9 +67,12 @@ test("collector rejects cross-origin requests and unknown fields", async () => {
   assert.equal(unknownField.status, 400);
 });
 
-test("summary endpoint requires a bearer token", async () => {
-  const response = await handleTelemetryRequest(new Request("https://gallery.example/__telemetry/v1/summary"), env());
+test("summary endpoint requires a bearer token and returns CORS for the site", async () => {
+  const response = await handleTelemetryRequest(new Request("https://worker.example/__telemetry/v1/summary", {
+    headers: { Origin: "https://ustzyix.github.io" }
+  }), env());
   assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://ustzyix.github.io");
 });
 
 test("collector enforces the request-size limit and rejects rate-limited batches", async () => {

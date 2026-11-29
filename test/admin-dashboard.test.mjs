@@ -49,6 +49,8 @@ test("CMS documentation records the single-account boundary and no-write scope",
 
 test("Media Library exposes the authenticated R2 image manager without delete controls", () => {
   assert.match(html, /id="r2-image-grid"/);
+  assert.match(html, /id="r2-image-search"/);
+  assert.match(script, /r2-image-search/);
   assert.match(html, /id="image-file-input"/);
   assert.match(html, /id="upload-image-button"/);
   assert.match(html, /id="load-more-images"/);

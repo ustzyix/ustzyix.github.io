@@ -143,7 +143,7 @@ jobs:
             -f force_rebuild=false \
             -f verify_published_assets=true)"
           printf '%s\n' "$dispatch_output"
-          gate_run="$(grep -oE 'https://github\\.com/[^[:space:]]+/actions/runs/[0-9]+' <<< "$dispatch_output" | tail -n 1 | grep -oE '[0-9]+
+          gate_run="$(grep -oE 'https://github\.com/[^[:space:]]+/actions/runs/[0-9]+' <<< "$dispatch_output" | tail -n 1 | grep -oE '[0-9]+
       - name: Report preparation boundary
         if: always()
         run: |

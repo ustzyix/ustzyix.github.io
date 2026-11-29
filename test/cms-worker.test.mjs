@@ -7,6 +7,7 @@ import {
   isAllowedLogin,
   isAllowedGithubUser,
   detectImageContentType,
+  detectVideoContentType,
   sanitizeImageFilename,
   buildImageObjectKey
 } from "../cms/worker/src/index.mjs";
@@ -389,4 +390,170 @@ test("R2 image API rejects unsupported methods and requires a valid R2 binding",
     { ...cmsEnv(bucket), MEDIA_BUCKET: undefined }
   );
   assert.equal(unavailable.status, 503);
+});
+
+
+const mp4Bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x00, 0x00]);
+const webmBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+function makeVideoBucket() {
+  const writes = [];
+  return {
+    writes,
+    async list(options) {
+      assert.equal(options.prefix, "videos/");
+      assert.equal(options.limit, 100);
+      assert.deepEqual(options.include, ["customMetadata"]);
+      return {
+        objects: [{
+          key: "videos/existing.mp4",
+          size: 4096,
+          uploaded: new Date("2026-11-29T00:00:00.000Z"),
+          customMetadata: {}
+        }, {
+          key: "videos/cms-demo.webm",
+          size: 2048,
+          uploaded: new Date("2026-11-29T00:10:00.000Z"),
+          customMetadata: { originalName: "demo.webm", source: "content-studio", uploadedBy: "ustzyix" }
+        }, {
+          key: "videos/preview/existing.preview.mp4",
+          size: 512,
+          customMetadata: {}
+        }],
+        truncated: false,
+        cursor: null
+      };
+    },
+    async put(key, body, options) {
+      const reader = body.getReader();
+      const chunks = [];
+      let size = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        chunks.push(part.value);
+        size += part.value.byteLength;
+      }
+      writes.push({ key, size, options, chunks });
+      return { key, size, uploaded: new Date("2026-11-29T02:00:00.000Z") };
+    }
+  };
+}
+
+test("video signature detection accepts MP4 and WebM and rejects unrelated content", () => {
+  assert.equal(detectVideoContentType(mp4Bytes), "video/mp4");
+  assert.equal(detectVideoContentType(webmBytes), "video/webm");
+  assert.equal(detectVideoContentType(new TextEncoder().encode("<html>hello</html>")), null);
+});
+
+test("authenticated R2 video inventory returns direct video objects only", async () => {
+  const bucket = makeVideoBucket();
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos", { headers: { Cookie: await sessionCookie() } }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].key, "videos/existing.mp4");
+  assert.equal(result.items[0].managedByCms, false);
+  assert.equal(result.items[1].managedByCms, true);
+  assert.equal(result.items[0].url, publicR2Origin + "/videos/existing.mp4");
+  assert.equal(result.hasMore, false);
+});
+
+test("R2 video inventory requires an authenticated session", async () => {
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos"),
+    cmsEnv(makeVideoBucket())
+  );
+  assert.equal(response.status, 401);
+});
+
+test("R2 video upload streams a signature-checked MP4 without overwriting", async () => {
+  const bucket = makeVideoBucket();
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos", {
+      method: "POST",
+      headers: {
+        Cookie: await sessionCookie(),
+        Origin: workerOrigin,
+        "X-CMS-Request": "1",
+        "X-File-Name": "Demo%20Clip.mp4",
+        "Content-Type": "video/mp4",
+        "Content-Length": String(mp4Bytes.byteLength)
+      },
+      body: mp4Bytes
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(result.item.key, "videos/Demo Clip.mp4");
+  assert.equal(result.item.name, "Demo Clip.mp4");
+  assert.equal(bucket.writes.length, 1);
+  assert.equal(bucket.writes[0].size, mp4Bytes.byteLength);
+  assert.equal(bucket.writes[0].options.onlyIf.get("If-None-Match"), "*");
+  assert.equal(bucket.writes[0].options.contentLength, mp4Bytes.byteLength);
+  assert.equal(bucket.writes[0].options.customMetadata.source, "content-studio");
+});
+
+test("R2 video upload rejects a filename collision instead of overwriting", async () => {
+  const bucket = makeVideoBucket();
+  bucket.put = async () => null;
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos", {
+      method: "POST",
+      headers: {
+        Cookie: await sessionCookie(), Origin: workerOrigin, "X-CMS-Request": "1",
+        "X-File-Name": "existing.mp4", "Content-Type": "video/mp4",
+        "Content-Length": String(mp4Bytes.byteLength)
+      },
+      body: mp4Bytes
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 409);
+});
+
+test("R2 video upload rejects invalid signatures and files above the configured limit", async () => {
+  const bucket = makeVideoBucket();
+  const cookie = await sessionCookie();
+  const mismatch = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos", {
+      method: "POST",
+      headers: {
+        Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1",
+        "X-File-Name": "not-video.mp4", "Content-Type": "video/mp4",
+        "Content-Length": "16"
+      },
+      body: new TextEncoder().encode("<html>not a video</html>")
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(mismatch.status, 415);
+  const tooLarge = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos", {
+      method: "POST",
+      headers: {
+        Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1",
+        "X-File-Name": "large.mp4", "Content-Type": "video/mp4",
+        "Content-Length": String(100 * 1024 * 1024 + 1)
+      },
+      body: mp4Bytes
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(tooLarge.status, 413);
+  assert.equal(bucket.writes.length, 0);
+});
+
+test("Video Manager UI exposes upload and inventory but no video deletion", async () => {
+  const html = await readFile(new URL("../.github/cms/public/admin/index.html", import.meta.url), "utf8");
+  const js = await readFile(new URL("../.github/cms/public/admin/admin.js", import.meta.url), "utf8");
+  assert.match(html, /id="upload-video-button"/);
+  assert.match(html, /id="r2-video-grid"/);
+  assert.match(html, /media-src 'self' https:\/\/\*\.r2\.dev/);
+  assert.match(js, /\/api\/media\/videos/);
+  assert.doesNotMatch(js, /DELETE.*videos|videos.*DELETE/);
 });

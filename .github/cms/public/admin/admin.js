@@ -216,7 +216,7 @@ async function uploadImage(file) {
 
 async function deleteImage(item, button) {
   const confirmed = window.confirm(
-    "Permanently delete " + item.name + " from Cloudflare R2? This cannot be undone from Content Studio."
+    "Permanently delete " + item.name + " from Cloudflare R2? This cannot be undone. If its public URL is used by the website, those links will break. Check references before continuing."
   );
   if (!confirmed) return;
 

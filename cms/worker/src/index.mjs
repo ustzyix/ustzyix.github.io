@@ -5,6 +5,16 @@ const STATE_TTL_SECONDS = 10 * 60;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const PUBLIC_PREFIXES = ["/data/", "/thumbs/", "/videos/posters/"];
+const IMAGE_PREFIX = "images/";
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_CONTENT_TYPES = Object.freeze({
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif"
+});
+
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -279,6 +289,189 @@ async function finishLogin(request, env) {
   }
 }
 
+
+export function detectImageContentType(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 8) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) return "image/png";
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) return "image/webp";
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return "image/gif";
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70 &&
+    ((bytes[8] === 0x61 && bytes[9] === 0x76 && bytes[10] === 0x69 && bytes[11] === 0x66) ||
+     (bytes[8] === 0x61 && bytes[9] === 0x76 && bytes[10] === 0x69 && bytes[11] === 0x73))
+  ) return "image/avif";
+  return null;
+}
+
+export function sanitizeImageFilename(value) {
+  if (typeof value !== "string") return "image";
+  const leaf = value.replace(/\\/g, "/").split("/").pop() || "image";
+  const cleaned = leaf.replace(/[\\u0000-\\u001f\\u007f]/g, "")
+    .replace(/[^a-zA-Z0-9._ -]/g, "_")
+    .replace(/^\\.+/, "")
+    .trim()
+    .slice(0, 120);
+  return cleaned || "image";
+}
+
+async function readBoundedBody(request, maximum) {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maximum) {
+        await reader.cancel("Image exceeds upload size limit.");
+        throw new RangeError("Image exceeds the 10 MB upload limit.");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+function imagePublicOrigin(env) {
+  try {
+    const url = new URL(env.CMS_R2_PUBLIC_ORIGIN || "");
+    if (
+      url.protocol !== "https:" ||
+      !url.hostname.endsWith(".r2.dev") ||
+      url.username || url.password || url.search || url.hash ||
+      url.pathname !== "/"
+    ) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function imageObjectUrl(origin, key) {
+  const encodedKey = key.split("/").map((part) => encodeURIComponent(part)).join("/");
+  return new URL(encodedKey, origin).toString();
+}
+
+async function listR2Images(request, env) {
+  if (!env.MEDIA_BUCKET) return json({ error: "R2 image storage is not configured" }, 503);
+  const origin = imagePublicOrigin(env);
+  if (!origin) return json({ error: "R2 public image origin is not configured" }, 503);
+  const cursor = new URL(request.url).searchParams.get("cursor") || undefined;
+  if (cursor && cursor.length > 2048) return json({ error: "Invalid pagination cursor" }, 400);
+  try {
+    const result = await env.MEDIA_BUCKET.list({ prefix: IMAGE_PREFIX, limit: 100, cursor });
+    const items = result.objects
+      .filter((object) => object.key.startsWith(IMAGE_PREFIX) && IMAGE_CONTENT_TYPES[contentTypeFromKey(object.key)])
+      .map((object) => ({
+        key: object.key,
+        name: object.customMetadata?.originalName || object.key.slice(IMAGE_PREFIX.length),
+        size: object.size,
+        uploaded: object.uploaded ? new Date(object.uploaded).toISOString() : null,
+        url: imageObjectUrl(origin, object.key)
+      }));
+    return json({
+      items,
+      hasMore: Boolean(result.truncated && result.cursor),
+      nextCursor: result.truncated ? result.cursor || null : null
+    });
+  } catch {
+    return json({ error: "R2 image inventory could not be loaded" }, 502);
+  }
+}
+
+function contentTypeFromKey(key) {
+  const extension = key.split(".").pop()?.toLowerCase();
+  const byExtension = {
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+    webp: "image/webp", gif: "image/gif", avif: "image/avif"
+  };
+  return byExtension[extension] || "";
+}
+
+async function uploadR2Image(request, env, session) {
+  if (!env.MEDIA_BUCKET) return json({ error: "R2 image storage is not configured" }, 503);
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
+    return json({ error: "Request origin validation failed" }, 403);
+  }
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength !== null && (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_IMAGE_BYTES)) {
+    return json({ error: "Image exceeds the 10 MB upload limit" }, 413);
+  }
+  const declaredType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (!IMAGE_CONTENT_TYPES[declaredType]) return json({ error: "Unsupported image type" }, 415);
+
+  let bytes;
+  try {
+    bytes = await readBoundedBody(request, MAX_IMAGE_BYTES);
+  } catch (error) {
+    return json({ error: error instanceof RangeError ? error.message : "Image upload could not be read" }, error instanceof RangeError ? 413 : 400);
+  }
+  if (!bytes.byteLength) return json({ error: "Image file is empty" }, 400);
+  const detectedType = detectImageContentType(bytes);
+  if (!detectedType || detectedType !== declaredType) {
+    return json({ error: "Image content does not match its declared file type" }, 415);
+  }
+
+  const originUrl = imagePublicOrigin(env);
+  if (!originUrl) return json({ error: "R2 public image origin is not configured" }, 503);
+  const originalName = sanitizeImageFilename(request.headers.get("X-File-Name") || "image");
+  const extension = IMAGE_CONTENT_TYPES[detectedType];
+  const key = IMAGE_PREFIX + "cms-" + crypto.randomUUID() + "." + extension;
+  try {
+    const stored = await env.MEDIA_BUCKET.put(key, bytes, {
+      httpMetadata: {
+        contentType: detectedType,
+        cacheControl: "public, max-age=31536000, immutable"
+      },
+      customMetadata: {
+        originalName,
+        uploadedBy: session.login,
+        source: "content-studio"
+      }
+    });
+    return json({
+      uploaded: true,
+      item: {
+        key,
+        name: originalName,
+        size: stored.size,
+        uploaded: stored.uploaded ? new Date(stored.uploaded).toISOString() : new Date().toISOString(),
+        url: imageObjectUrl(originUrl, key)
+      }
+    }, 201);
+  } catch {
+    return json({ error: "R2 image upload failed" }, 502);
+  }
+}
+
+async function handleImageApi(request, env) {
+  const session = await readSession(request, env);
+  if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
+  if (request.method === "GET") return listR2Images(request, env);
+  if (request.method === "POST") return uploadR2Image(request, env, session);
+  return textResponse("Method not allowed", 405, { Allow: "GET, POST" });
+}
+
 function sessionResponse(session) {
   return json({
     authenticated: true,
@@ -366,6 +559,7 @@ export default {
       );
     }
     if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
+    if (url.pathname === "/api/media/images") return handleImageApi(request, env);
 
     if (url.pathname === "/" && request.method === "GET") return redirect("/admin/", 302);
 

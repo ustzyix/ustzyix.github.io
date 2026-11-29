@@ -628,6 +628,20 @@ async function readVideoStream(request, maximum) {
   }
 }
 
+function isCmsManagedVideo(object, login) {
+  const key = typeof object?.key === "string" ? object.key : "";
+  const leaf = key.startsWith(VIDEO_PREFIX) ? key.slice(VIDEO_PREFIX.length) : "";
+  const metadata = object?.customMetadata || {};
+  return Boolean(
+    leaf &&
+    !leaf.includes("/") &&
+    VIDEO_CONTENT_TYPES[videoContentTypeFromKey(key)] &&
+    metadata.source === "content-studio" &&
+    typeof metadata.uploadedBy === "string" &&
+    metadata.uploadedBy.toLowerCase() === String(login || "").toLowerCase()
+  );
+}
+
 async function listR2Videos(request, env, session) {
   if (!env.MEDIA_BUCKET) return json({ error: "R2 video storage is not configured" }, 503);
   const origin = imagePublicOrigin(env);
@@ -651,8 +665,7 @@ async function listR2Videos(request, env, session) {
         uploaded: object.uploaded ? new Date(object.uploaded).toISOString() : null,
         contentType: videoContentTypeFromKey(object.key),
         url: imageObjectUrl(origin, object.key),
-        managedByCms: object.customMetadata?.source === "content-studio" &&
-          String(object.customMetadata?.uploadedBy || "").toLowerCase() === String(session.login).toLowerCase()
+        managedByCms: isCmsManagedVideo(object, session.login)
       }));
     const nextCursor = result.truncated && result.cursor && result.cursor !== cursor
       ? result.cursor
@@ -739,12 +752,39 @@ async function uploadR2Video(request, env, session) {
   }
 }
 
+async function deleteR2Video(request, env, session) {
+  if (!env.MEDIA_BUCKET) return json({ error: "R2 video storage is not configured" }, 503);
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
+    return json({ error: "Request origin validation failed" }, 403);
+  }
+
+  const key = new URL(request.url).searchParams.get("key") || "";
+  const leaf = key.startsWith(VIDEO_PREFIX) ? key.slice(VIDEO_PREFIX.length) : "";
+  if (!leaf || leaf.includes("/") || !VIDEO_CONTENT_TYPES[videoContentTypeFromKey(key)]) {
+    return json({ error: "Only CMS-managed video keys can be deleted" }, 400);
+  }
+
+  try {
+    const object = await env.MEDIA_BUCKET.head(key);
+    if (!object) return json({ error: "Video not found" }, 404);
+    if (!isCmsManagedVideo({ key, customMetadata: object.customMetadata }, session.login)) {
+      return json({ error: "This video is not owned by the current CMS account" }, 403);
+    }
+    await env.MEDIA_BUCKET.delete(key);
+    return json({ deleted: true, key });
+  } catch {
+    return json({ error: "R2 video deletion failed" }, 502);
+  }
+}
+
 async function handleVideoApi(request, env) {
   const session = await readSession(request, env);
   if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
   if (request.method === "GET") return listR2Videos(request, env, session);
   if (request.method === "POST") return uploadR2Video(request, env, session);
-  return textResponse("Method not allowed", 405, { Allow: "GET, POST" });
+  if (request.method === "DELETE") return deleteR2Video(request, env, session);
+  return textResponse("Method not allowed", 405, { Allow: "GET, POST, DELETE" });
 }
 
 async function handleImageApi(request, env) {

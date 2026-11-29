@@ -165,7 +165,7 @@ jobs:
         run: node scripts/validate-media-lifecycle.mjs
       - name: Restore idempotent media cache
         if: ${{ !inputs.force_rebuild }}
-        uses: actions/cache/restore@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.3
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3
         with:
           path: .media-cache/
           key: media-lifecycle-v1-${{ needs.prepare-media.outputs.cache_key }}

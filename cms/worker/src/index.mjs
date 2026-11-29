@@ -582,6 +582,7 @@ async function readVideoStream(request, maximum) {
       offset += chunk.byteLength;
     }
     let prefixPending = true;
+    let streamedLength = prefixLength;
     const stream = new ReadableStream({
       async pull(controller) {
         try {
@@ -593,8 +594,19 @@ async function readVideoStream(request, maximum) {
           const part = await reader.read();
           if (part.done) {
             reader.releaseLock();
+            if (streamedLength !== contentLength) {
+              controller.error(new TypeError("Video body length does not match Content-Length."));
+              return;
+            }
             controller.close();
           } else {
+            streamedLength += part.value.byteLength;
+            if (streamedLength > contentLength) {
+              controller.error(new TypeError("Video body exceeds its declared size."));
+              try { await reader.cancel("Video body exceeds Content-Length."); } catch {}
+              try { reader.releaseLock(); } catch {}
+              return;
+            }
             controller.enqueue(part.value);
           }
         } catch (error) {
@@ -678,6 +690,11 @@ async function uploadR2Video(request, env, session) {
     try { await upload.stream.cancel("Video extension mismatch"); } catch {}
     return json({ error: "Filename extension must match the video format" }, 400);
   }
+  const originUrl = imagePublicOrigin(env);
+  if (!originUrl) {
+    try { await upload.stream.cancel("R2 public media origin is not configured"); } catch {}
+    return json({ error: "R2 public media origin is not configured" }, 503);
+  }
   const key = VIDEO_PREFIX + originalName;
   try {
     const stored = await env.MEDIA_BUCKET.put(key, upload.stream, {
@@ -694,8 +711,6 @@ async function uploadR2Video(request, env, session) {
       }
     });
     if (!stored) return json({ error: "A video with this filename already exists. Rename the file and retry; existing videos are never overwritten." }, 409);
-    const originUrl = imagePublicOrigin(env);
-    if (!originUrl) return json({ error: "R2 public media origin is not configured" }, 503);
     return json({
       uploaded: true,
       item: {

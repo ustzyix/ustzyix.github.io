@@ -140,6 +140,20 @@ export async function validateSourceLock({ root = ROOT, planPath = "media-plan.j
       if (!expectedDetailIds.includes(projectId)) errors.push("Source Lock contains an unreferenced Gallery detail digest: " + projectId);
     }
     if (source.manifestSha256 && source.manifestSha256 !== hash(await readFile(path.join(root, "data/thumbs.js")))) errors.push("thumbs.js SHA-256 mismatch");
+    if (source.r2IntegrityManifestSha256) {
+      let integrityBytes = null;
+      for (const candidate of [
+        path.join(root, ".media-input", "r2-source-integrity.json"),
+        path.join(root, ".r2-source-integrity.json")
+      ]) {
+        try { integrityBytes = await readFile(candidate); break; }
+        catch (error) { if (error.code !== "ENOENT") throw error; }
+      }
+      if (!integrityBytes) errors.push("R2 source integrity manifest is missing from the locked input artifact");
+      else if (hash(integrityBytes) !== source.r2IntegrityManifestSha256) errors.push("R2 source integrity manifest SHA-256 mismatch");
+    } else if (env.REQUIRE_R2_SOURCE_INTEGRITY === "1") {
+      errors.push("Source Lock is missing r2IntegrityManifestSha256");
+    }
     for (const [projectId, digest] of Object.entries(source.detailJsonSha256 || {})) {
       const actual = hash(await readFile(path.join(root, "data", projectId + ".json")));
       if (digest !== actual) errors.push(projectId + ".json SHA-256 mismatch");

@@ -490,6 +490,107 @@ test("R2 video inventory requires an authenticated session", async () => {
   assert.equal(response.status, 401);
 });
 
+
+test("R2 video deletion requires an authenticated same-origin CMS-owned object", async () => {
+  const bucket = makeVideoBucket();
+  bucket.deleted = [];
+  const cookie = await sessionCookie();
+  const key = "videos/demo.webm";
+  bucket.head = async (requestedKey) => requestedKey === key
+    ? { customMetadata: { source: "content-studio", uploadedBy: "ustzyix" } }
+    : null;
+  bucket.delete = async (requestedKey) => bucket.deleted.push(requestedKey);
+
+  const unauthenticated = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent(key), {
+      method: "DELETE", headers: { Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(unauthenticated.status, 401);
+
+  const missingOrigin = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent(key), {
+      method: "DELETE", headers: { Cookie: cookie, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(missingOrigin.status, 403);
+
+  const invalidKey = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent("videos/preview/demo.mp4"), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(invalidKey.status, 400);
+
+  const missingObject = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent("videos/missing.mp4"), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(missingObject.status, 404);
+
+  const crossOrigin = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent(key), {
+      method: "DELETE",
+      headers: { Cookie: cookie, Origin: "https://attacker.example", "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(crossOrigin.status, 403);
+  assert.deepEqual(bucket.deleted, []);
+});
+
+test("R2 video deletion rejects unmanaged and other-user objects without deleting", async () => {
+  const bucket = makeVideoBucket();
+  bucket.deleted = [];
+  const cookie = await sessionCookie();
+  bucket.head = async (key) => ({
+    customMetadata: key === "videos/unmanaged.mp4"
+      ? {}
+      : { source: "content-studio", uploadedBy: "another-user" }
+  });
+  bucket.delete = async (key) => bucket.deleted.push(key);
+
+  for (const key of ["videos/unmanaged.mp4", "videos/other-user.webm"]) {
+    const response = await worker.fetch(
+      new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent(key), {
+        method: "DELETE",
+        headers: { Cookie: cookie, Origin: workerOrigin, "X-CMS-Request": "1" }
+      }),
+      cmsEnv(bucket)
+    );
+    assert.equal(response.status, 403);
+  }
+  assert.deepEqual(bucket.deleted, []);
+});
+
+test("R2 video deletion removes a CMS-owned object after server-side ownership verification", async () => {
+  const bucket = makeVideoBucket();
+  const key = "videos/1000041493.mp4";
+  bucket.deleted = [];
+  bucket.head = async (requestedKey) => requestedKey === key
+    ? { customMetadata: { source: "content-studio", uploadedBy: "ustzyix" } }
+    : null;
+  bucket.delete = async (requestedKey) => bucket.deleted.push(requestedKey);
+
+  const response = await worker.fetch(
+    new Request(workerOrigin + "/api/media/videos?key=" + encodeURIComponent(key), {
+      method: "DELETE",
+      headers: { Cookie: await sessionCookie(), Origin: workerOrigin, "X-CMS-Request": "1" }
+    }),
+    cmsEnv(bucket)
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { deleted: true, key });
+  assert.deepEqual(bucket.deleted, [key]);
+});
+
 test("R2 video upload streams a signature-checked MP4 without overwriting", async () => {
   const bucket = makeVideoBucket();
   const response = await worker.fetch(
@@ -574,13 +675,15 @@ test("R2 video upload rejects invalid signatures and files above the configured 
   assert.equal(bucket.writes.length, 0);
 });
 
-test("Video Manager UI exposes upload and inventory but no video deletion", async () => {
+test("Video Manager UI exposes guarded video deletion only for CMS-managed objects", async () => {
   const html = await readFile(new URL("../.github/cms/public/admin/index.html", import.meta.url), "utf8");
   const js = await readFile(new URL("../.github/cms/public/admin/admin.js", import.meta.url), "utf8");
   assert.match(html, /id="upload-video-button"/);
   assert.match(html, /id="r2-video-grid"/);
   assert.match(html, /media-src 'self' https:\/\/\*\.r2\.dev/);
   assert.match(js, /\/api\/media\/videos/);
-  const videoUploadSource = js.slice(js.indexOf("async function uploadVideo"), js.indexOf("async function deleteImage"));
-  assert.doesNotMatch(videoUploadSource, /DELETE/);
+  assert.match(js, /async function deleteVideo/);
+  assert.match(js, /data-delete-video/);
+  assert.match(js, /item\.managedByCms/);
+  assert.match(js, /method: "DELETE"/);
 });

@@ -46,10 +46,10 @@ Video upload is storage-only. It does not:
 
 The existing repository media pipeline remains responsible for generated previews and posters. The user must complete that workflow and the planned Phase 5 PR-based publishing process before a newly uploaded video becomes part of the public project registry.
 
-The dashboard intentionally provides no video delete, rename, or overwrite action. Existing and newly uploaded videos are read-only in this phase after upload.
+Phase 4.1 adds a guarded delete action for CMS-managed videos only. Existing R2 objects and objects uploaded by another account remain protected. Video rename and overwrite are not supported.
 
 ## Validation and deployment boundary
 
-Tests cover MP4/WebM signature detection, authenticated inventory, exclusion of nested derivatives, streaming upload, content-length enforcement, filename collision protection, and the absence of video delete controls.
+Tests cover MP4/WebM signature detection, authenticated inventory, exclusion of nested derivatives, streaming upload, content-length enforcement, filename collision protection, and guarded video deletion with mocked R2 ownership checks.
 
-This is a Draft PR only. It does not deploy the Worker, upload a real video, alter any R2 object, generate derivatives, or publish a project entry. Production testing requires a separately approved new test upload. Do not use an existing production video as a destructive test.
+The Phase 4 Video Manager implementation was merged through PR #49. The guarded deletion follow-up is documented in [Phase 4.1](cms-phase-4-1.md) and is reviewed separately. Automated tests use mock R2 bindings; they do not deploy the Worker, upload a real video, alter any R2 object, generate derivatives, or publish a project entry. Production testing requires separate explicit approval. Do not use an existing production video as a destructive test.

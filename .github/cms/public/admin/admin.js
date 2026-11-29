@@ -432,7 +432,11 @@ function renderContentMediaEntries() {
           <label class="field-label media-form-wide">Preview path (optional)<input type="text" maxlength="240" data-media-index="${index}" data-media-field="preview" value="${escapeHtml(item.preview || "")}" placeholder="preview/example.preview.mp4"/></label>
         </div>`
       : `<fieldset class="exif-editor"><legend>EXIF / Image metadata</legend><div class="media-form-grid exif-grid">${exifFields.map(([key,label])=>`<label class="field-label">${label}<input type="text" maxlength="200" data-media-index="${index}" data-exif-field="${key}" value="${escapeHtml(item.exif?.[key] || "")}" placeholder="${label}"/></label>`).join("")}</div></fieldset>`;
-    const options = inventory.map(entry => {
+    const hasCurrentFile = inventory.some(entry => entry.key.split("/").pop() === item.file);
+    const missingCurrentOption = item.file && !hasCurrentFile
+      ? `<option value="${escapeHtml(item.file)}" selected>${escapeHtml(item.file)} · existing source</option>`
+      : "";
+    const options = missingCurrentOption + inventory.map(entry => {
       const filename = entry.key.split("/").pop();
       return `<option value="${escapeHtml(filename)}" ${item.file === filename ? "selected" : ""}>${escapeHtml(entry.name || filename)} · ${escapeHtml(filename)}</option>`;
     }).join("");
@@ -531,7 +535,7 @@ function handleMediaEditorInput(event) {
       return;
     }
     state.contentDraftPhotos[index].file = filename;
-    if (filename && !state.contentDraftPhotos[index].title) state.contentDraftPhotos[index].title = filename.replace(/\\.[^.]+$/, "");
+    if (filename && !state.contentDraftPhotos[index].title) state.contentDraftPhotos[index].title = (filename.split(".").slice(0, -1).join(".") || filename);
     renderContentMediaEntries();
   } else if (field) { state.contentDraftPhotos[index][field] = field === "ratio" ? Number(event.target.value) : event.target.value; syncContentJson(); }
   else if (exifField) { const item = state.contentDraftPhotos[index]; item.exif = {...(item.exif || {})}; item.exif[exifField] = event.target.value; syncContentJson(); }

@@ -698,9 +698,11 @@ async function uploadR2Video(request, env, session) {
   const key = VIDEO_PREFIX + originalName;
   let fixedLength;
   let pipePromise;
+  let pipeAbortController;
   try {
     fixedLength = new FixedLengthStream(upload.contentLength);
-    pipePromise = upload.stream.pipeTo(fixedLength.writable);
+    pipeAbortController = new AbortController();
+    pipePromise = upload.stream.pipeTo(fixedLength.writable, { signal: pipeAbortController.signal });
     const stored = await env.MEDIA_BUCKET.put(key, fixedLength.readable, {
       onlyIf: new Headers({ "If-None-Match": "*" }),
       httpMetadata: {
@@ -714,7 +716,7 @@ async function uploadR2Video(request, env, session) {
       }
     });
     if (!stored) {
-      await fixedLength.writable.abort("Video filename collision");
+      pipeAbortController.abort("Video filename collision");
       await pipePromise.catch(() => {});
       return json({ error: "A video with this filename already exists. Rename the file and retry; existing videos are never overwritten." }, 409);
     }
@@ -731,9 +733,7 @@ async function uploadR2Video(request, env, session) {
       }
     }, 201);
   } catch {
-    if (fixedLength) {
-      try { await fixedLength.writable.abort("R2 video upload failed"); } catch {}
-    }
+    if (pipeAbortController) pipeAbortController.abort("R2 video upload failed");
     if (pipePromise) await pipePromise.catch(() => {});
     return json({ error: "R2 video upload failed" }, 502);
   }

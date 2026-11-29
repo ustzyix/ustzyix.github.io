@@ -38,6 +38,9 @@ export async function syncMediaManifest({ root = process.cwd(), version = proces
   const videos = new Set();
   for (const project of registry.projects || []) {
     if (project?.type !== "gallery") continue;
+    if (typeof project.id !== "string" || !/^[a-z0-9-]{1,64}$/.test(project.id)) {
+      throw new Error("Gallery project has an unsafe or invalid id: " + String(project.id));
+    }
     const detailPath = path.join(dataDir, project.id + ".json");
     const detail = JSON.parse(await readFile(detailPath, "utf8"));
     if (detail.folder !== "videos") continue;

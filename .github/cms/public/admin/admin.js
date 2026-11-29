@@ -129,9 +129,16 @@ function renderR2Images() {
       <div class="r2-image-meta">
         <strong>${escapeHtml(item.name)}</strong>
         <span>${formatBytes(item.size)} · ${escapeHtml(item.key)}</span>
+        ${item.deletable ? `<button class="delete-image-button" type="button" data-delete-image="${escapeHtml(item.key)}">Delete image</button>` : '<span class="image-protected-label">Protected · not CMS-managed</span>'}
       </div>
     </article>`).join("");
   bindImageFallbacks(target);
+  target.querySelectorAll("[data-delete-image]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const item = state.r2Images.find((entry) => entry.key === button.dataset.deleteImage);
+      if (item) deleteImage(item, button);
+    });
+  });
   $("#r2-image-empty").hidden = matchingImages.length > 0;
   $("#r2-image-result-count").textContent = matchingImages.length + " / " + state.r2Images.length + " IMAGES";
   $("#load-more-images").hidden = !state.r2HasMore;
@@ -203,6 +210,39 @@ async function uploadImage(file) {
   } finally {
     button.disabled = false;
     $("#image-file-input").value = "";
+  }
+}
+
+
+async function deleteImage(item, button) {
+  const confirmed = window.confirm(
+    "Permanently delete " + item.name + " from Cloudflare R2? This cannot be undone from Content Studio."
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  $("#image-upload-status").textContent = "Deleting " + item.name + "…";
+  try {
+    const endpoint = new URL("/api/media/images", location.origin);
+    endpoint.searchParams.set("key", item.key);
+    const response = await fetch(endpoint, {
+      method: "DELETE",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json", "X-CMS-Request": "1" }
+    });
+    const result = await response.json();
+    if (response.status === 401) {
+      location.replace("/auth/login");
+      throw new Error("Authentication required");
+    }
+    if (!response.ok) throw new Error(result.error || "Image deletion failed");
+    state.r2Cursor = null;
+    await loadR2Images();
+    $("#image-upload-status").textContent = "Deleted " + item.name + " from R2.";
+  } catch (error) {
+    $("#image-upload-status").textContent = error.message || "Image deletion failed";
+    button.disabled = false;
   }
 }
 

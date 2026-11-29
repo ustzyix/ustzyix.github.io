@@ -1,5 +1,5 @@
 import { applySecurityHeaders, handleEdgeRequest } from "./proxy.mjs";
-import { handleTelemetryRequest } from "./telemetry.mjs";
+import { handleTelemetryRequest, runTelemetryRetention } from "./telemetry.mjs";
 
 export default {
   async fetch(request, env) {
@@ -12,5 +12,17 @@ export default {
       originUrl: env.ORIGIN_URL,
       fetcher: fetch
     });
+  },
+
+  scheduled(_controller, env, ctx) {
+    const cleanup = runTelemetryRetention(env)
+      .then(({ cutoff, deletedRows }) => {
+        console.log(`Telemetry retention cleanup completed: cutoff=${cutoff}, deletedRows=${deletedRows}`);
+      })
+      .catch((error) => {
+        console.error("Telemetry retention cleanup failed", error);
+        throw error;
+      });
+    ctx.waitUntil(cleanup);
   }
 };

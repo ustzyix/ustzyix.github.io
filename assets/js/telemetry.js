@@ -9,8 +9,9 @@ let flushTimer = 0;
 let initialized = false;
 
 function projectId() {
-  const id = decodeURIComponent(location.hash.replace(/^#/, ""));
-  return PROJECT_IDS.has(id) ? id : "unknown";
+  let id = "archive-01";
+  try { id = decodeURIComponent(location.hash.replace(/^#/, "")) || id; } catch {}
+  return PROJECT_IDS.has(id) ? id : "archive-01";
 }
 
 function enqueue(type, metric = "", value = 0) {

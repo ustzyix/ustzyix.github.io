@@ -7,6 +7,13 @@ import {
 
 const API = "https://api.github.com";
 const REPOSITORY = "ustzyix/ustzyix.github.io";
+const SNAPSHOT_CACHE_TTL_MS = 15_000;
+let cachedInstallationToken = "";
+let cachedInstallationTokenExpiresAt = 0;
+let installationTokenPromise = null;
+let cachedSnapshot = null;
+let cachedSnapshotAt = 0;
+
 const API_HEADERS = {
   Accept: "application/vnd.github+json",
   "X-GitHub-Api-Version": "2022-11-28",
@@ -99,8 +106,16 @@ async function githubRequest(path, token, options = {}) {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const remaining = response.headers.get("X-RateLimit-Remaining");
+    const reset = response.headers.get("X-RateLimit-Reset");
+    const retryAfter = response.headers.get("Retry-After");
+    const rateLimited = response.status === 429 ||
+      (response.status === 403 && (remaining === "0" || /rate limit/i.test(body.message || "")));
     const error = new Error(body.message || "GitHub API request failed.");
-    error.status = response.status;
+    error.status = rateLimited ? 429 : response.status;
+    error.rateLimited = rateLimited;
+    error.rateLimitReset = reset ? Number(reset) : null;
+    error.retryAfter = retryAfter ? Number(retryAfter) : null;
     throw error;
   }
   return body;
@@ -108,17 +123,34 @@ async function githubRequest(path, token, options = {}) {
 
 async function installationToken(env) {
   if (!env.CMS_GITHUB_INSTALLATION_ID) throw new Error("GitHub App installation is not configured.");
-  const jwt = await createAppJwt(env);
-  const result = await githubRequest(
-    "/app/installations/" + encodeURIComponent(env.CMS_GITHUB_INSTALLATION_ID) + "/access_tokens",
-    jwt,
-    {
-      method: "POST",
-      body: { permissions: { contents: "write", pull_requests: "write" } }
-    }
-  );
-  if (!result.token) throw new Error("GitHub App did not return an installation token.");
-  return result.token;
+  if (cachedInstallationToken && cachedInstallationTokenExpiresAt > Date.now() + 60_000) {
+    return cachedInstallationToken;
+  }
+  if (installationTokenPromise) return installationTokenPromise;
+
+  installationTokenPromise = (async () => {
+    const jwt = await createAppJwt(env);
+    const result = await githubRequest(
+      "/app/installations/" + encodeURIComponent(env.CMS_GITHUB_INSTALLATION_ID) + "/access_tokens",
+      jwt,
+      {
+        method: "POST",
+        body: { permissions: { contents: "write", pull_requests: "write" } }
+      }
+    );
+    if (!result.token) throw new Error("GitHub App did not return an installation token.");
+    cachedInstallationToken = result.token;
+    cachedInstallationTokenExpiresAt = result.expires_at
+      ? Date.parse(result.expires_at)
+      : Date.now() + 50 * 60_000;
+    return cachedInstallationToken;
+  })();
+
+  try {
+    return await installationTokenPromise;
+  } finally {
+    installationTokenPromise = null;
+  }
 }
 
 async function getMainRef(token) {
@@ -137,11 +169,18 @@ async function getRepositoryFile(path, ref, token) {
   return { content: decodeContent(result.content), sha: result.sha };
 }
 
-export async function loadContentSnapshot() {
-  const refResponse = await githubRequest("/repos/" + REPOSITORY + "/git/ref/heads/main");
+export async function loadContentSnapshot(env, options = {}) {
+  if (!env) throw new Error("GitHub App configuration is required to load repository content.");
+  const useCache = options.cache !== false;
+  if (useCache && cachedSnapshot && Date.now() - cachedSnapshotAt < SNAPSHOT_CACHE_TTL_MS) {
+    return cachedSnapshot;
+  }
+
+  const token = await installationToken(env);
+  const refResponse = await githubRequest("/repos/" + REPOSITORY + "/git/ref/heads/main", token);
   const baseSha = refResponse.object?.sha;
   if (!baseSha) throw new Error("The main branch could not be resolved.");
-  const registryFile = await getRepositoryFile("data/projects.js", baseSha, null);
+  const registryFile = await getRepositoryFile("data/projects.js", baseSha, token);
   const registryModule = parseDataModule(registryFile.content);
   if (registryModule.mode !== "gallery" || !Array.isArray(registryModule.value.projects)) {
     throw new Error("Project registry has an unsupported format.");
@@ -149,7 +188,7 @@ export async function loadContentSnapshot() {
   const projects = [];
   for (const project of registryModule.value.projects) {
     if (!project || !validateProjectId(project.id) || project.data !== "data/" + project.id + ".js") continue;
-    const detailFile = await getRepositoryFile(project.data, baseSha, null);
+    const detailFile = await getRepositoryFile(project.data, baseSha, token);
     const detailModule = parseDataModule(detailFile.content);
     if (detailModule.mode !== "default" || !Array.isArray(detailModule.value.photos)) {
       throw new Error("Project data has an unsupported format: " + project.id);
@@ -164,7 +203,10 @@ export async function loadContentSnapshot() {
       photos: detailModule.value.photos
     });
   }
-  return { baseSha, projects };
+  const snapshot = { baseSha, projects };
+  cachedSnapshot = snapshot;
+  cachedSnapshotAt = Date.now();
+  return snapshot;
 }
 
 export async function publishContentUpdate(env, payload) {

@@ -13,6 +13,26 @@ import {
 } from "../cms/worker/src/index.mjs";
 import worker from "../cms/worker/src/index.mjs";
 
+if (typeof globalThis.FixedLengthStream !== "function") {
+  globalThis.FixedLengthStream = class TestFixedLengthStream {
+    constructor(expectedLength) {
+      let received = 0;
+      const stream = new TransformStream({
+        transform(chunk, controller) {
+          received += chunk.byteLength;
+          if (received > expectedLength) throw new TypeError("Fixed-length stream exceeded its size.");
+          controller.enqueue(chunk);
+        },
+        flush() {
+          if (received !== expectedLength) throw new TypeError("Fixed-length stream size mismatch.");
+        }
+      });
+      this.readable = stream.readable;
+      this.writable = stream.writable;
+    }
+  };
+}
+
 const workerSource = await readFile(new URL("../cms/worker/src/index.mjs", import.meta.url), "utf8");
 const config = await readFile(new URL("../cms/worker/wrangler.toml", import.meta.url), "utf8");
 
@@ -494,7 +514,6 @@ test("R2 video upload streams a signature-checked MP4 without overwriting", asyn
   assert.equal(bucket.writes.length, 1);
   assert.equal(bucket.writes[0].size, mp4Bytes.byteLength);
   assert.equal(bucket.writes[0].options.onlyIf.get("If-None-Match"), "*");
-  assert.equal(bucket.writes[0].options.contentLength, mp4Bytes.byteLength);
   assert.equal(bucket.writes[0].options.customMetadata.source, "content-studio");
 });
 

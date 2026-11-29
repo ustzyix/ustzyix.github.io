@@ -170,7 +170,12 @@ test("Runtime gate accepts the current empty-preview convention and checks manif
       folder: "videos", photos: [{ file: "clip.mp4", preview: "" }]
     }));
     await writeFile(path.join(root, "data/thumbs.js"),
+      'export const MEDIA_MANIFEST_VERSION = "' + "a".repeat(40) + '";\n' +
       'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\n'
+    );
+    await writeFile(path.join(root, "index.html"),
+      '<meta name="media-manifest-version" content="' + "a".repeat(40) + '"/>\\n' +
+      '<link rel="modulepreload" href="data/thumbs.js?v=' + "a".repeat(40) + '"/>\\n'
     );
     await writeFile(path.join(root, "data/media-storage.js"),
       'export const MEDIA_STORAGE_BASE_URL = "https://media.example.test/";\n'
@@ -201,7 +206,12 @@ test("Runtime gate rejects a preview reference that resolves to the Original", a
       folder: "videos", photos: [{ file: "clip.mp4", preview: "clip.mp4" }]
     }));
     await writeFile(path.join(root, "data/thumbs.js"),
+      'export const MEDIA_MANIFEST_VERSION = "' + "a".repeat(40) + '";\n' +
       'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\n'
+    );
+    await writeFile(path.join(root, "index.html"),
+      '<meta name="media-manifest-version" content="' + "a".repeat(40) + '"/>\\n' +
+      '<link rel="modulepreload" href="data/thumbs.js?v=' + "a".repeat(40) + '"/>\\n'
     );
     await writeFile(path.join(root, "data/media-storage.js"),
       'export const MEDIA_STORAGE_BASE_URL = "https://media.example.test/";\n'

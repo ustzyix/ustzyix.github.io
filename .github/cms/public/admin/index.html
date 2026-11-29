@@ -123,9 +123,21 @@
               </div>
               <p class="r2-help">Choose an uploaded R2 image or video. Content Studio inserts the exact stored object filename into the project data; the live site resolves it using the configured R2 media origin.</p>
             </div>
-            <label class="field-label" for="content-photos-json">Media entries (JSON)</label>
-            <textarea id="content-photos-json" class="content-json-editor" rows="18" spellcheck="false" aria-describedby="content-json-help"></textarea>
-            <p class="r2-help" id="content-json-help">Edit the photos array as JSON. Each entry needs a filename and title. Filenames must match the selected project's media type. No JavaScript execution is accepted.</p>
+            <section class="content-media-editor" aria-labelledby="content-media-heading">
+              <div class="content-media-editor-heading">
+                <div><p class="eyebrow">MEDIA DETAILS</p><h2 id="content-media-heading">Project media</h2><p class="r2-help">Edit each video's or image's metadata below. Changes are converted to JSON automatically.</p></div>
+                <span class="media-entry-count" id="content-media-count">0 ITEMS</span>
+              </div>
+              <div id="content-media-list" class="content-media-list" aria-live="polite"></div>
+              <p class="empty-state" id="content-media-empty" hidden>No media entries yet. Select an object from R2 above to add one.</p>
+            </section>
+            <details class="content-advanced-json">
+              <summary>Advanced JSON (optional)</summary>
+              <p class="r2-help">For advanced edits only. The visual editor and this JSON view stay synchronized.</p>
+              <textarea id="content-photos-json" class="content-json-editor" rows="12" spellcheck="false" aria-describedby="content-json-help"></textarea>
+              <p class="r2-help" id="content-json-help">JSON is generated from the media form. Manual changes are validated when applied.</p>
+              <button class="text-button" id="apply-content-json-button" type="button">Apply JSON to visual editor</button>
+            </details>
             <div class="content-editor-actions"><button class="upload-button" id="create-content-pr-button" type="button">Validate &amp; create Draft PR</button></div>
             <p class="r2-status" id="content-editor-status" role="status" aria-live="polite">Loading repository content…</p>
           </div>

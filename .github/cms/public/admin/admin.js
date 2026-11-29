@@ -2,7 +2,7 @@ import { GALLERY } from "../data/projects.js";
 import { mergeUniqueR2Images, resolveR2NextCursor } from "./r2-pagination.mjs";
 
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, r2Videos: [], r2VideoCursor: null, r2VideoHasMore: false, r2VideoLoading: false, contentProjects: [], contentBaseSha: "", selectedContentProject: "", publishingResult: null, activeProject: null, view: "overview" };
+const state = { projects: [], media: [], r2Images: [], r2Cursor: null, r2HasMore: false, r2Loading: false, r2Videos: [], r2VideoCursor: null, r2VideoHasMore: false, r2VideoLoading: false, contentProjects: [], contentBaseSha: "", selectedContentProject: "", contentDraftPhotos: [], publishingResult: null, activeProject: null, view: "overview" };
 
 async function requireSession() {
   const response = await fetch("/auth/session", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
@@ -411,16 +411,55 @@ async function deleteVideo(item, button) {
 function selectedContentProject() {
   return state.contentProjects.find((project) => project.id === state.selectedContentProject) || null;
 }
+function syncContentJson() {
+  $("#content-photos-json").value = JSON.stringify(state.contentDraftPhotos, null, 2);
+  $("#content-media-count").textContent = state.contentDraftPhotos.length + " ITEMS";
+}
+function renderContentMediaEntries() {
+  const project = selectedContentProject();
+  const target = $("#content-media-list");
+  const empty = $("#content-media-empty");
+  if (!project || !target) return;
+  const isVideo = project.folder === "videos";
+  const exifFields = [["camera","Camera"],["captured","Captured"],["aperture","Aperture"],["shutter","Shutter"],["focal","Focal length"],["iso","ISO"],["app","App"],["resolution","Resolution"]];
+  target.innerHTML = state.contentDraftPhotos.map((item,index) => {
+    const details = isVideo
+      ? `<div class="media-form-grid">
+          <label class="field-label">Ratio<select class="content-select" data-media-index="${index}" data-media-field="ratio">
+            <option value="1" ${Number(item.ratio || 1) === 1 ? "selected" : ""}>1:1 · Square</option>
+            <option value="1.7777777778" ${Math.abs(Number(item.ratio || 1)-1.7777777778)<.01 ? "selected" : ""}>16:9 · Landscape</option>
+            <option value="0.5625" ${Math.abs(Number(item.ratio || 1)-.5625)<.01 ? "selected" : ""}>9:16 · Portrait</option>
+          </select></label>
+          <label class="field-label">App<input type="text" maxlength="200" data-media-index="${index}" data-media-field="app" value="${escapeHtml(item.app || "")}" placeholder="Adobe After Effects"/></label>
+          <label class="field-label media-form-wide">Preview path (optional)<input type="text" maxlength="240" data-media-index="${index}" data-media-field="preview" value="${escapeHtml(item.preview || "")}" placeholder="preview/example.preview.mp4"/></label>
+        </div>`
+      : `<fieldset class="exif-editor"><legend>EXIF / Image metadata</legend><div class="media-form-grid exif-grid">${exifFields.map(([key,label])=>`<label class="field-label">${label}<input type="text" maxlength="200" data-media-index="${index}" data-exif-field="${key}" value="${escapeHtml(item.exif?.[key] || "")}" placeholder="${label}"/></label>`).join("")}</div></fieldset>`;
+    return `<article class="content-media-card">
+      <div class="content-media-card-top"><div><span class="media-entry-index">ITEM ${String(index+1).padStart(2,"0")}</span><strong>${escapeHtml(item.file || "Missing filename")}</strong></div>
+      <div class="media-order-actions">
+        <button type="button" class="media-icon-button" data-media-action="up" data-media-index="${index}" aria-label="Move item up" ${index===0?"disabled":""}>↑</button>
+        <button type="button" class="media-icon-button" data-media-action="down" data-media-index="${index}" aria-label="Move item down" ${index===state.contentDraftPhotos.length-1?"disabled":""}>↓</button>
+        <button type="button" class="media-remove-button" data-media-action="remove" data-media-index="${index}">Remove</button>
+      </div></div>
+      <div class="media-form-grid">
+        <label class="field-label">Title<input type="text" maxlength="200" required data-media-index="${index}" data-media-field="title" value="${escapeHtml(item.title || "")}" placeholder="Media title"/></label>
+        <label class="field-label">Subtitle<input type="text" maxlength="240" data-media-index="${index}" data-media-field="sub" value="${escapeHtml(item.sub || "")}" placeholder="Optional subtitle"/></label>
+      </div>${details}
+    </article>`;
+  }).join("");
+  empty.hidden = state.contentDraftPhotos.length > 0;
+  syncContentJson();
+}
 function renderContentProject() {
   const project = selectedContentProject();
   if (!project) return;
   $("#content-title-input").value = project.title || "";
   $("#content-sub-input").value = project.sub || "";
   $("#content-year-input").value = project.year || "";
-  $("#content-photos-json").value = JSON.stringify(project.photos || [], null, 2);
+  state.contentDraftPhotos = structuredClone(project.photos || []);
+  renderContentMediaEntries();
   renderContentMediaOptions(project);
-  $("#content-editor-status").textContent =
-    project.dataPath + " · " + (project.photos || []).length + " media entries · base " + state.contentBaseSha.slice(0, 7);
+  $("#content-editor-status").textContent = project.dataPath + " · " + state.contentDraftPhotos.length + " media entries · base " + state.contentBaseSha.slice(0,7);
 }
 function renderContentMediaOptions(project) {
   const select = $("#content-media-select");
@@ -430,50 +469,59 @@ function renderContentMediaOptions(project) {
   placeholder.value = "";
   placeholder.textContent = "Select an R2 object…";
   select.append(placeholder);
-  const isVideo = project.folder === "videos";
-  const items = isVideo ? state.r2Videos : state.r2Images;
+  const items = project.folder === "videos" ? state.r2Videos : state.r2Images;
   for (const item of items) {
     const option = document.createElement("option");
     option.value = item.key;
-    const storedFilename = item.key.split("/").pop();
-    option.textContent = (item.name || storedFilename) + " · " + storedFilename;
+    const filename = item.key.split("/").pop();
+    option.textContent = (item.name || filename) + " · " + filename;
     select.append(option);
   }
-  if (!items.length) {
-    placeholder.textContent = isVideo ? "No R2 videos loaded" : "No R2 images loaded";
-  }
+  if (!items.length) placeholder.textContent = project.folder === "videos" ? "No R2 videos loaded" : "No R2 images loaded";
 }
 function addSelectedContentMedia() {
-  const project = selectedContentProject();
-  const key = $("#content-media-select").value;
+  const project = selectedContentProject(), key = $("#content-media-select").value;
   if (!project || !key) return;
   const items = project.folder === "videos" ? state.r2Videos : state.r2Images;
-  const item = items.find((entry) => entry.key === key);
-  if (!item) {
-    $("#content-editor-status").textContent = "Selected R2 object is no longer in the loaded inventory. Refresh the media list.";
-    return;
-  }
-  let photos;
-  try {
-    photos = JSON.parse($("#content-photos-json").value);
-  } catch {
-    $("#content-editor-status").textContent = "Fix the media JSON before adding another item.";
-    return;
-  }
-  if (!Array.isArray(photos)) {
-    $("#content-editor-status").textContent = "Media entries must be a JSON array.";
-    return;
-  }
+  const item = items.find(entry => entry.key === key);
+  if (!item) { $("#content-editor-status").textContent = "Selected R2 object is no longer in the loaded inventory. Refresh the media list."; return; }
   const file = item.key.split("/").pop();
-  if (photos.some((entry) => entry && typeof entry === "object" && entry.file === file)) {
-    $("#content-editor-status").textContent = file + " is already listed in this project.";
-    return;
+  if (state.contentDraftPhotos.some(entry => entry && typeof entry === "object" && entry.file === file)) {
+    $("#content-editor-status").textContent = file + " is already listed in this project."; return;
   }
-  photos.push({ file, title: item.name || file });
-  $("#content-photos-json").value = JSON.stringify(photos, null, 2);
-  $("#content-editor-status").textContent = "Added " + file + " from R2. Review its title and details before creating the Draft PR.";
+  state.contentDraftPhotos.push(project.folder === "videos"
+    ? { file, title: item.name || file, sub: "", ratio: 1, app: "", preview: "" }
+    : { file, title: item.name || file, sub: "", exif: { camera:"", captured:"", aperture:"", shutter:"", focal:"", iso:"", app:"", resolution:"" } });
+  renderContentMediaEntries();
+  $("#content-media-select").value = "";
+  $("#content-editor-status").textContent = "Added " + file + ". Edit its details below; JSON updates automatically.";
 }
-
+function applyContentJson() {
+  try {
+    const value = JSON.parse($("#content-photos-json").value);
+    if (!Array.isArray(value)) throw new Error("Media entries must be a JSON array.");
+    state.contentDraftPhotos = value;
+    renderContentMediaEntries();
+    $("#content-editor-status").textContent = "Advanced JSON applied to the visual editor.";
+  } catch(error) { $("#content-editor-status").textContent = error.message || "Invalid media JSON."; }
+}
+function handleMediaEditorInput(event) {
+  const index = Number(event.target.dataset.mediaIndex);
+  if (!Number.isInteger(index) || !state.contentDraftPhotos[index]) return;
+  const field = event.target.dataset.mediaField, exifField = event.target.dataset.exifField;
+  if (field) { state.contentDraftPhotos[index][field] = field === "ratio" ? Number(event.target.value) : event.target.value; syncContentJson(); }
+  else if (exifField) { const item = state.contentDraftPhotos[index]; item.exif = {...(item.exif || {})}; item.exif[exifField] = event.target.value; syncContentJson(); }
+}
+function handleMediaEditorClick(event) {
+  const button = event.target.closest("[data-media-action]");
+  if (!button) return;
+  const index = Number(button.dataset.mediaIndex), action = button.dataset.mediaAction;
+  if (!Number.isInteger(index) || !state.contentDraftPhotos[index]) return;
+  if (action === "remove") state.contentDraftPhotos.splice(index,1);
+  if (action === "up" && index>0) [state.contentDraftPhotos[index-1],state.contentDraftPhotos[index]]=[state.contentDraftPhotos[index],state.contentDraftPhotos[index-1]];
+  if (action === "down" && index<state.contentDraftPhotos.length-1) [state.contentDraftPhotos[index+1],state.contentDraftPhotos[index]]=[state.contentDraftPhotos[index],state.contentDraftPhotos[index+1]];
+  renderContentMediaEntries();
+}
 async function loadContentProjects() {
   const status = $("#content-editor-status");
   status.textContent = "Loading repository content…";
@@ -534,12 +582,7 @@ async function createContentPullRequest() {
   button.disabled = true;
   $("#content-editor-status").textContent = "Validating content and creating a Draft Pull Request…";
   try {
-    let photos;
-    try {
-      photos = JSON.parse($("#content-photos-json").value);
-    } catch {
-      throw new Error("Media entries must be valid JSON.");
-    }
+    const photos = structuredClone(state.contentDraftPhotos);
     const payload = {
       projectId: project.id,
       baseSha: state.contentBaseSha,
@@ -645,6 +688,10 @@ $("#content-project-select").addEventListener("change", (event) => { state.selec
 $("#reload-content-button").addEventListener("click", loadContentProjects);
 $("#create-content-pr-button").addEventListener("click", createContentPullRequest);
 $("#add-content-media-button").addEventListener("click", addSelectedContentMedia);
+$("#content-media-list").addEventListener("input", handleMediaEditorInput);
+$("#content-media-list").addEventListener("change", handleMediaEditorInput);
+$("#content-media-list").addEventListener("click", handleMediaEditorClick);
+$("#apply-content-json-button").addEventListener("click", applyContentJson);
 $("#load-more-images").addEventListener("click", () => loadR2Images({ append: true }));
 $("#r2-image-search").addEventListener("input", renderR2Images);
 $("#refresh-button").addEventListener("click", async () => {

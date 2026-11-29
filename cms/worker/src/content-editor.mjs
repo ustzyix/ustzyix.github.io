@@ -216,6 +216,24 @@ export function applyContentUpdate(registry, detail, payload, expectedProjectId)
     if (!allowed.test(file)) fail("A media filename does not match this project's media type.");
     if (typeof item.title !== "string" || !item.title.trim() || item.title.length > 200) fail("Each media entry needs a title of at most 200 characters.");
     if (item.sub !== undefined && (typeof item.sub !== "string" || item.sub.length > 240)) fail("Media subtitle is invalid.");
+    if (isVideo) {
+      if (item.ratio !== undefined && (typeof item.ratio !== "number" || !Number.isFinite(item.ratio) || item.ratio <= 0 || item.ratio > 4)) {
+        fail("Video ratio must be a number greater than 0 and no greater than 4.");
+      }
+      if (item.app !== undefined && (typeof item.app !== "string" || item.app.length > 200)) fail("Video app metadata is invalid.");
+      if (item.preview !== undefined && (
+        typeof item.preview !== "string" || item.preview.length > 240 ||
+        item.preview.startsWith("/") || item.preview.includes("..") || item.preview.includes("\\\\")
+      )) fail("Video preview path is invalid.");
+    } else if (item.exif !== undefined) {
+      if (!item.exif || typeof item.exif !== "object" || Array.isArray(item.exif)) fail("Image EXIF metadata must be an object.");
+      for (const [key, value] of Object.entries(item.exif)) {
+        if (!["camera", "captured", "aperture", "shutter", "focal", "iso", "app", "resolution"].includes(key)) {
+          fail("Unsupported image EXIF field: " + key);
+        }
+        if (typeof value !== "string" || value.length > 200) fail("Image EXIF metadata is invalid.");
+      }
+    }
   }
   const nextRegistry = structuredClone(registry);
   nextRegistry.projects[projectIndex] = { ...currentProject, title, sub, year };

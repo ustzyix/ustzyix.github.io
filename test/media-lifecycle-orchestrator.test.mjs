@@ -22,6 +22,7 @@ test("Media Plan locks JSON and Manifest inputs and derives stable per-media ide
     const second = await createMediaPlan({ root, env });
     assert.equal(first.plan.items[0].idempotencyKey, second.plan.items[0].idempotencyKey);
     assert.equal(first.plan.source.commit, env.SOURCE_COMMIT);
+    assert.match(first.plan.source.detailJsonSha256["videos-01"], /^[a-f0-9]{64}$/);
     assert.match(first.plan.items[0].originalSha256, /^[a-f0-9]{64}$/);
     assert.match(first.cacheKey, /^[a-f0-9]{64}$/);
     const saved = JSON.parse(await readFile(path.join(root, "media-plan.json"), "utf8"));

@@ -3,16 +3,27 @@ name: Media Lifecycle Orchestrator
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    branches:
+      - phase-3b/media-readiness-validators
+      - phase-3c/media-lifecycle-orchestrator
+      - phase-3d/manifest-source-sync
     paths:
       - 'data/projects.json'
       - 'data/videos-*.json'
       - 'data/thumbs.js'
       - 'data/media-storage.js'
       - 'videos/**'
+      - '.github/workflows/media-lifecycle.yml'
+      - 'scripts/media-publishing-gate.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
   workflow_dispatch:
     inputs:
       force_rebuild:
         description: 'Ignore cached outputs and regenerate all media'
+        required: false
+        type: boolean
+        default: false      verify_published_assets:
+        description: 'Run read-only R2 and Git checks after Preview and Poster assets have already been published'
         required: false
         type: boolean
         default: false
@@ -301,4 +312,100 @@ jobs:
           SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}
         run: |
           echo "Media lifecycle artifact attested for source commit $SOURCE_COMMIT."
+          echo "Artifact Ready is not Publishing Ready."
+          echo "Read-only R2/Git checks are opt-in and run only after Preview and Poster assets have already been published."
+          echo "Set workflow_dispatch input verify_published_assets=true to run those checks."
           echo "No Git publish, R2 upload, website deployment, or Production action is part of this workflow."
+
+  verify-r2:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
+    needs: [resolve-source, verify-artifact, attest-artifact]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout locked source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Download attested media bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-bundle
+          path: .
+      - name: Verify R2 Original and Preview objects (read-only)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+        run: node scripts/media-publishing-gate.mjs r2 .media-lifecycle-bundle/media-plan.json .media-lifecycle-bundle/preview-manifest.json
+
+  verify-git:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
+    needs: [resolve-source, verify-artifact, attest-artifact]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact candidate source commit
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Download attested media bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-bundle
+          path: .
+      - name: Verify Git-hosted Posters against generated Artifact hashes
+        run: node scripts/media-publishing-gate.mjs git .media-lifecycle-bundle/media-plan.json .media-lifecycle-bundle/preview-manifest.json
+
+  validate-runtime:
+    needs: [resolve-source, verify-artifact]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact candidate source commit
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
+          persist-credentials: false
+      - name: Download verified media bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-bundle
+          path: .
+      - name: Validate Runtime references and URL resolution
+        run: node scripts/media-publishing-gate.mjs runtime .media-lifecycle-bundle/media-plan.json
+
+  deployment-gate:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
+    needs: [verify-r2, verify-git, validate-runtime]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require every Publishing Gate check
+        env:
+          R2_RESULT: ${{ needs.verify-r2.result }}
+          GIT_RESULT: ${{ needs.verify-git.result }}
+          RUNTIME_RESULT: ${{ needs.validate-runtime.result }}
+          PAGES_DEPLOYMENT_MODE: ${{ vars.PAGES_DEPLOYMENT_MODE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'R2 Verification: %s\\n' "$R2_RESULT"
+          printf 'Git Verification: %s\\n' "$GIT_RESULT"
+          printf 'Runtime Reference Validation: %s\\n' "$RUNTIME_RESULT"
+          if [[ "$R2_RESULT" != "success" || "$GIT_RESULT" != "success" || "$RUNTIME_RESULT" != "success" ]]; then
+            echo "::error::Publishing Gate blocked: one or more verification stages did not pass."
+            exit 1
+          fi
+          if [[ "$PAGES_DEPLOYMENT_MODE" != "actions" ]]; then
+            echo "::error::Deployment mode is not confirmed as GitHub Actions. Branch-based Pages deployments cannot be blocked by this gate."
+            exit 1
+          fi
+          echo "Publishing Gate passed. Website deployment remains intentionally disabled in Phase 3D."
+          echo "No deployment job, R2 upload, Git push, or Production publishing action is configured."

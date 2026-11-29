@@ -1,3 +1,4 @@
+import { loadContentSnapshot, publishContentUpdate } from "./github-publisher.mjs";
 const SESSION_COOKIE = "__Host-cms_session";
 const STATE_COOKIE = "__Host-cms_oauth_state";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -796,6 +797,45 @@ async function handleImageApi(request, env) {
   return textResponse("Method not allowed", 405, { Allow: "GET, POST, DELETE" });
 }
 
+async function handleContentApi(request, env) {
+  const session = await readSession(request, env);
+  if (!session) return json({ authenticated: false, error: "Authentication required" }, 401);
+  if (request.method === "GET") {
+    try {
+      return json(await loadContentSnapshot());
+    } catch {
+      return json({ error: "Repository content could not be loaded or parsed" }, 502);
+    }
+  }
+  if (request.method !== "POST") {
+    return textResponse("Method not allowed", 405, { Allow: "GET, POST" });
+  }
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== env.CMS_WORKER_ORIGIN || request.headers.get("X-CMS-Request") !== "1") {
+    return json({ error: "Request origin validation failed" }, 403);
+  }
+  if (!env.CMS_GITHUB_APP_ID || !env.CMS_GITHUB_INSTALLATION_ID || !env.CMS_GITHUB_APP_PRIVATE_KEY) {
+    return json({ error: "GitHub App publishing is not configured" }, 503);
+  }
+  let payload;
+  try {
+    const raw = await request.text();
+    if (raw.length > 350 * 1024) return json({ error: "Content update exceeds the request size limit" }, 413);
+    payload = JSON.parse(raw);
+  } catch {
+    return json({ error: "Invalid content update JSON" }, 400);
+  }
+  try {
+    const result = await publishContentUpdate(env, payload);
+    return json({ published: false, pullRequestCreated: true, ...result }, 201);
+  } catch (error) {
+    const status = error?.status === 409 ? 409 :
+      error instanceof TypeError ? 400 :
+      error?.status === 422 ? 400 : 502;
+    return json({ error: error?.message || "Content publishing request failed" }, status);
+  }
+}
+
 function sessionResponse(session) {
   return json({
     authenticated: true,
@@ -883,6 +923,7 @@ export default {
       );
     }
     if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
+    if (url.pathname === "/api/content/projects" || url.pathname === "/api/content/publish") return handleContentApi(request, env);
     if (url.pathname === "/api/media/images") return handleImageApi(request, env);
     if (url.pathname === "/api/media/videos") return handleVideoApi(request, env);
 

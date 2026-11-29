@@ -1,0 +1,356 @@
+const SESSION_COOKIE = "__Host-cms_session";
+const STATE_COOKIE = "__Host-cms_oauth_state";
+const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const STATE_TTL_SECONDS = 10 * 60;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const PUBLIC_PREFIXES = ["/data/", "/thumbs/", "/videos/posters/"];
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      ...extraHeaders
+    }
+  });
+}
+
+function textResponse(body, status = 200, extraHeaders = {}) {
+  return new Response(body, {
+    status,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      ...extraHeaders
+    }
+  });
+}
+
+function base64UrlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function base64UrlDecode(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+async function hmacKey(secret, usages) {
+  return crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    usages
+  );
+}
+
+async function signText(value, secret) {
+  const key = await hmacKey(secret, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(value));
+  return base64UrlEncode(new Uint8Array(signature));
+}
+
+async function verifyText(value, signature, secret) {
+  try {
+    const key = await hmacKey(secret, ["verify"]);
+    return await crypto.subtle.verify("HMAC", key, base64UrlDecode(signature), encoder.encode(value));
+  } catch {
+    return false;
+  }
+}
+
+export async function createSessionToken(payload, secret) {
+  const encodedPayload = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
+  const signature = await signText(encodedPayload, secret);
+  return encodedPayload + "." + signature;
+}
+
+export async function verifySessionToken(token, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (typeof token !== "string" || typeof secret !== "string" || !secret) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2 || !(await verifyText(parts[0], parts[1], secret))) return null;
+  try {
+    const payload = JSON.parse(decoder.decode(base64UrlDecode(parts[0])));
+    if (
+      payload.iss !== "ustzyix-cms" ||
+      payload.aud !== "admin" ||
+      !Number.isInteger(payload.sub) ||
+      typeof payload.login !== "string" ||
+      !Number.isInteger(payload.exp) ||
+      payload.exp <= nowSeconds
+    ) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function isAllowedLogin(login, allowlist) {
+  if (typeof login !== "string" || typeof allowlist !== "string") return false;
+  const expected = allowlist.trim().toLowerCase();
+  return expected.length > 0 && login.trim().toLowerCase() === expected;
+}
+
+function getCookie(request, name) {
+  const header = request.headers.get("Cookie") || "";
+  for (const item of header.split(";")) {
+    const separator = item.indexOf("=");
+    if (separator < 0) continue;
+    if (item.slice(0, separator).trim() === name) return item.slice(separator + 1).trim();
+  }
+  return "";
+}
+
+function cookie(name, value, maxAge, sameSite = "Lax") {
+  return name + "=" + value + "; Path=/; Max-Age=" + maxAge + "; Secure; HttpOnly; SameSite=" + sameSite;
+}
+
+function clearCookie(name) {
+  return name + "=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax";
+}
+
+function redirect(location, status = 302, headers = {}) {
+  return new Response(null, { status, headers: { Location: location, ...headers } });
+}
+
+function authUnavailable() {
+  return json({ error: "CMS authentication is not configured" }, 503);
+}
+
+function hasAuthConfig(env) {
+  return Boolean(
+    env.CMS_GITHUB_CLIENT_ID &&
+    env.CMS_GITHUB_CLIENT_SECRET &&
+    env.CMS_ALLOWED_GITHUB_LOGIN &&
+    env.CMS_SESSION_SECRET &&
+    env.CMS_WORKER_ORIGIN &&
+    env.CMS_SITE_ORIGIN
+  );
+}
+
+async function readSession(request, env) {
+  if (!env.CMS_SESSION_SECRET || !env.CMS_ALLOWED_GITHUB_LOGIN) return null;
+  const token = getCookie(request, SESSION_COOKIE);
+  const session = await verifySessionToken(token, env.CMS_SESSION_SECRET);
+  if (!session || !isAllowedLogin(session.login, env.CMS_ALLOWED_GITHUB_LOGIN)) return null;
+  return session;
+}
+
+async function startLogin(request, env) {
+  if (!hasAuthConfig(env)) return authUnavailable();
+  const session = await readSession(request, env);
+  if (session) return redirect("/admin/", 303);
+
+  const state = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+  const expires = Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS;
+  const stateValue = state + "." + expires;
+  const signature = await signText(stateValue, env.CMS_SESSION_SECRET);
+  const stateCookie = stateValue + "." + signature;
+  const authorize = new URL("https://github.com/login/oauth/authorize");
+  authorize.searchParams.set("client_id", env.CMS_GITHUB_CLIENT_ID);
+  authorize.searchParams.set("redirect_uri", new URL("/auth/callback", env.CMS_WORKER_ORIGIN).toString());
+  authorize.searchParams.set("scope", "read:user");
+  authorize.searchParams.set("state", state);
+
+  return redirect(authorize.toString(), 302, {
+    "Set-Cookie": cookie(STATE_COOKIE, stateCookie, STATE_TTL_SECONDS)
+  });
+}
+
+async function finishLogin(request, env) {
+  if (!hasAuthConfig(env)) return authUnavailable();
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const stateCookie = getCookie(request, STATE_COOKIE);
+  const parts = stateCookie.split(".");
+  if (parts.length !== 3 || !state || state !== parts[0]) {
+    return textResponse("OAuth state validation failed.", 400, { "Set-Cookie": clearCookie(STATE_COOKIE) });
+  }
+
+  const stateValue = parts[0] + "." + parts[1];
+  const expires = Number(parts[1]);
+  const stateValid = Number.isInteger(expires) &&
+    expires > Math.floor(Date.now() / 1000) &&
+    await verifyText(stateValue, parts[2], env.CMS_SESSION_SECRET);
+  if (!stateValid || !code) {
+    return textResponse("OAuth state validation failed.", 400, { "Set-Cookie": clearCookie(STATE_COOKIE) });
+  }
+
+  try {
+    const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "ustzyix-content-studio"
+      },
+      body: JSON.stringify({
+        client_id: env.CMS_GITHUB_CLIENT_ID,
+        client_secret: env.CMS_GITHUB_CLIENT_SECRET,
+        code,
+        redirect_uri: new URL("/auth/callback", env.CMS_WORKER_ORIGIN).toString()
+      })
+    });
+    if (!tokenResponse.ok) {
+      return textResponse("GitHub authorization could not be completed.", 502, { "Set-Cookie": clearCookie(STATE_COOKIE) });
+    }
+    const tokenData = await tokenResponse.json();
+    if (!tokenData.access_token) {
+      return textResponse("GitHub authorization could not be completed.", 502, { "Set-Cookie": clearCookie(STATE_COOKIE) });
+    }
+
+    const profileResponse = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: "Bearer " + tokenData.access_token,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ustzyix-content-studio"
+      }
+    });
+    if (!profileResponse.ok) {
+      return textResponse("GitHub identity could not be verified.", 502, { "Set-Cookie": clearCookie(STATE_COOKIE) });
+    }
+    const profile = await profileResponse.json();
+    if (!Number.isInteger(profile.id) || !isAllowedLogin(profile.login, env.CMS_ALLOWED_GITHUB_LOGIN)) {
+      return textResponse("This GitHub account is not authorized for Content Studio.", 403, {
+        "Set-Cookie": clearCookie(STATE_COOKIE)
+      });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const sessionToken = await createSessionToken({
+      iss: "ustzyix-cms",
+      aud: "admin",
+      sub: profile.id,
+      login: profile.login.toLowerCase(),
+      iat: now,
+      exp: now + SESSION_TTL_SECONDS
+    }, env.CMS_SESSION_SECRET);
+
+    return redirect(new URL("/admin/", env.CMS_WORKER_ORIGIN).toString(), 303, {
+      "Set-Cookie": cookie(SESSION_COOKIE, sessionToken, SESSION_TTL_SECONDS) + ", " + clearCookie(STATE_COOKIE)
+    });
+  } catch {
+    return textResponse("GitHub authorization could not be completed.", 502, { "Set-Cookie": clearCookie(STATE_COOKIE) });
+  }
+}
+
+function sessionResponse(session) {
+  return json({
+    authenticated: true,
+    user: { id: session.sub, login: session.login },
+    expiresAt: session.exp
+  });
+}
+
+async function proxyPublicAsset(request, env) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return textResponse("Method not allowed", 405, { Allow: "GET, HEAD" });
+  }
+  const incoming = new URL(request.url);
+  const upstream = new URL(incoming.pathname, env.CMS_SITE_ORIGIN);
+  const response = await fetch(upstream.toString(), {
+    method: request.method,
+    headers: { Accept: request.headers.get("Accept") || "*/*" },
+    redirect: "follow"
+  });
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "public, max-age=300");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.delete("Set-Cookie");
+  return new Response(response.body, { status: response.status, headers });
+}
+
+async function serveAdminAsset(request, env, pathname) {
+  if (!env.ASSETS) return textResponse("CMS assets are unavailable", 503);
+  const assetRequest = new Request(new URL(pathname, request.url), {
+    method: request.method,
+    headers: {
+      Accept: request.headers.get("Accept") || "*/*",
+      "Accept-Encoding": request.headers.get("Accept-Encoding") || "identity"
+    }
+  });
+  const response = await env.ASSETS.fetch(assetRequest);
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("X-Frame-Options", "DENY");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function signedOutPage() {
+  return new Response(
+    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>Signed out</title><body><main><h1>Signed out</h1><p>Your Content Studio session has ended.</p><a href=\"/auth/login\">Sign in with GitHub</a></main></body></html>",
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      }
+    }
+  );
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (env.CMS_WORKER_ORIGIN && url.origin !== env.CMS_WORKER_ORIGIN) {
+      return textResponse("Invalid host", 421);
+    }
+
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ service: "ustzyix-content-studio", status: "ok" });
+    }
+    if (url.pathname === "/auth/login" && request.method === "GET") return startLogin(request, env);
+    if (url.pathname === "/auth/callback" && request.method === "GET") return finishLogin(request, env);
+    if (url.pathname === "/auth/session" && request.method === "GET") {
+      const session = await readSession(request, env);
+      return session ? sessionResponse(session) : json({ authenticated: false }, 401);
+    }
+    if (url.pathname === "/auth/logout" && request.method === "POST") {
+      const origin = request.headers.get("Origin");
+      if (!origin || origin !== env.CMS_WORKER_ORIGIN) return textResponse("Invalid origin", 403);
+      return redirect("/auth/signed-out", 303, {
+        "Set-Cookie": clearCookie(SESSION_COOKIE) + ", " + clearCookie(STATE_COOKIE)
+      });
+    }
+    if (url.pathname === "/auth/signed-out" && request.method === "GET") return signedOutPage();
+
+    if (url.pathname === "/" && request.method === "GET") return redirect("/admin/", 302);
+
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return textResponse("Method not allowed", 405, { Allow: "GET, HEAD" });
+      }
+      const session = await readSession(request, env);
+      if (!session) return redirect("/auth/login", 302);
+      const pathname = url.pathname === "/admin" ? "/admin/" : url.pathname;
+      return serveAdminAsset(request, env, pathname);
+    }
+
+    if (PUBLIC_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
+      return proxyPublicAsset(request, env);
+    }
+
+    return textResponse("Not found", 404);
+  }
+};

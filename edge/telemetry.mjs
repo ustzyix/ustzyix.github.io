@@ -3,6 +3,7 @@ const EVENT_TYPES = new Set(["runtime_error", "unhandled_rejection", "media_erro
 const METRICS = new Set(["", "LCP", "CLS", "INP"]);
 const MAX_BODY_BYTES = 8192;
 const MAX_EVENTS = 10;
+export const TELEMETRY_RETENTION_DAYS = 90;
 
 function response(status, payload, headers = {}) {
   return new Response(JSON.stringify(payload), {
@@ -16,6 +17,17 @@ function safeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+export async function runTelemetryRetention(env, now = new Date()) {
+  if (!env?.TELEMETRY_DB?.prepare) throw new Error("Telemetry retention requires the TELEMETRY_DB binding.");
+  const timestamp = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(timestamp.getTime())) throw new TypeError("Telemetry retention requires a valid timestamp.");
+  const cutoff = new Date(timestamp.getTime() - TELEMETRY_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const result = await env.TELEMETRY_DB.prepare(
+    "DELETE FROM telemetry_daily WHERE day < ?"
+  ).bind(cutoff).run();
+  return { cutoff, deletedRows: Number(result?.meta?.changes ?? 0) };
 }
 
 async function readBoundedBody(request) {

@@ -4,7 +4,7 @@
 
 Client collection is **disabled by default** in `index.html`. The browser module returns before installing listeners unless the `client-telemetry` meta content is explicitly changed from `disabled` to `enabled`. Do not enable it until the Worker route, D1 database, rate-limit binding, admin secret, privacy notice, and retention policy are configured and reviewed.
 
-The current production host is GitHub Pages. It cannot run the collector on `ustzyix.github.io`. The existing optional Cloudflare edge Worker requires a domain you control and a matching route. Until that prerequisite is met, telemetry POSTs have no production endpoint.
+The current public site is hosted on GitHub Pages. It cannot run the collector on `ustzyix.github.io`. The Cloudflare Worker `ustzyix-github-io` and its D1 and rate-limit bindings are deployed, but production collection still requires a domain you control routed through this Worker. Until that prerequisite is met, telemetry POSTs have no production endpoint.
 
 ## Data contract
 
@@ -19,15 +19,16 @@ Each event contains a project ID from a fixed allowlist, event type, optional me
 
 The Worker validates the event schema and writes daily aggregates only. The request IP is used transiently to derive a rate-limit key and is not stored in D1. Configure Cloudflare platform logging and retention separately; application code cannot control provider-level operational logs.
 
-## Collector setup (not deployed)
+## Collector setup
 
-1. Create a D1 database in the Cloudflare account.
-2. Apply `edge/telemetry-schema.sql`.
-3. Bind the D1 database as `TELEMETRY_DB` to the existing `ustzyix-edge-proxy` Worker.
-4. Configure a Cloudflare Rate Limiting binding named `RATE_LIMITER` (recommended starting policy: 60 requests per minute per derived client key).
-5. Add Worker secret `TELEMETRY_ADMIN_TOKEN` with a long random value. Never put it in source control.
-6. Route the custom domain you control through the existing Worker. The collector endpoint is same-origin: `/__telemetry/v1/events`.
-7. Verify POST, rate limits, D1 aggregation, and protected summary access on staging before enabling the meta flag.
+The Cloudflare Worker is configured as `ustzyix-github-io`.
+
+1. Create a D1 database in the Cloudflare account and apply `edge/telemetry-schema.sql` (the current database is `ustzyix-telemetry`).
+2. Bind the D1 database as `TELEMETRY_DB` to the Worker.
+3. Configure a Cloudflare Rate Limiting binding named `RATE_LIMITER` (current starting policy: 60 requests per minute per derived client key).
+4. Add Worker secret `TELEMETRY_ADMIN_TOKEN` with a long random value. Never put it in source control.
+5. Route a custom domain you control through the Worker. The collector endpoint is same-origin: `/__telemetry/v1/events`.
+6. Verify POST, rate limits, D1 aggregation, protected summary access, and scheduled retention on staging before enabling the meta flag.
 
 If any required binding is absent, the collector fails closed with HTTP 503. It never silently falls back to storing raw events.
 
@@ -37,7 +38,15 @@ Open `/diagnostics/` on the configured custom domain. Enter the admin token to r
 
 ## Retention and deletion
 
-The schema stores daily aggregates, not individual event records. Choose and document a retention period before production enablement. A scheduled D1 cleanup job should delete rows older than the approved period; do not enable collection until that operational policy exists. The 30-day dashboard query window is not a storage-retention policy.
+The database stores daily aggregate rows, not individual event records. The application retention policy is **90 days**. A Cloudflare Cron Trigger runs every day at **03:23 UTC** (10:23 Thailand time) and executes a parameterized D1 deletion:
+
+```sql
+DELETE FROM telemetry_daily WHERE day < ?;
+```
+
+The parameter is the UTC calendar date 90 days before the scheduled run. Rows on the cutoff date remain; rows with an earlier date are deleted. The job logs only the cutoff date and number of deleted aggregate rows. It does not log event payloads, tokens, or client identifiers. If D1 is unavailable, the scheduled invocation fails and Cloudflare records the invocation error; it does not change collection behavior.
+
+The Diagnostics dashboard's 30-day query window is separate from the 90-day storage-retention policy. Cloudflare platform logs and account-level retention are separate controls and must be reviewed in Cloudflare settings.
 
 ## Validation
 

@@ -61,9 +61,9 @@ test("Media Library exposes authenticated image upload and guarded delete contro
   assert.match(html, /Delete is limited to images uploaded by this CMS account/);
   assert.match(script, /data-delete-image/);
   assert.match(script, /method: "DELETE"/);
-  assert.match(script, /window\\.confirm/);
+  assert.ok(script.includes("window.confirm"));
   assert.match(script, /X-CMS-Request/);
-  assert.match(script, /state\\.r2Cursor = null/);
+  assert.ok(script.includes("state.r2Cursor = null"));
   assert.match(phase3Docs, /10 MB/);
   assert.match(phase3Docs, /Delete policy \(Phase 3\.2\)/);
 });

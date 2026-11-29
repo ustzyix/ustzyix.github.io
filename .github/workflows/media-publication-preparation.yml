@@ -96,6 +96,8 @@ jobs:
 
       - name: Commit Posters to candidate branch
         id: poster
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -114,7 +116,11 @@ jobs:
           else
             echo "All candidate Posters already match the attested artifact."
           fi
-          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
           echo "candidate_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Upload only verified Preview objects to R2

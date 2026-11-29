@@ -58,8 +58,9 @@ export async function generateMedia({ root = process.cwd(), planPath = "media-pl
     results.push({
       id: item.id, originalKey: item.originalKey, originalSha256: item.originalSha256,
       idempotencyKey: item.idempotencyKey, previewKey: item.previewKey,
-      previewSha256: sha256(await readFile(previewOut)), posterPath: item.posterPath,
-      posterSha256: sha256(await readFile(posterOut)), reused
+      previewSha256: sha256(await readFile(previewOut)), previewSize: (await stat(previewOut)).size,
+      posterPath: item.posterPath, posterSha256: sha256(await readFile(posterOut)),
+      posterSize: (await stat(posterOut)).size, reused
     });
   }
   await writeFile(path.join(root, outputDir, "media-plan.json"), JSON.stringify(plan, null, 2) + "\n");

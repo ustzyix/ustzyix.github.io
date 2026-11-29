@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = process.cwd();
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 function typeMatches(value, type) {
   if (Array.isArray(type)) return type.some((candidate) => typeMatches(value, candidate));
@@ -107,8 +106,7 @@ export async function validateContentRepository({ root = ROOT, strictManifest = 
   const warnings = [];
   const registrySchema = JSON.parse(await readFile(path.join(root, "schemas", "project-registry.schema.json"), "utf8"));
   const detailSchema = JSON.parse(await readFile(path.join(root, "schemas", "gallery-detail.schema.json"), "utf8"));
-  const registryPath = path.join(root, "data", "projects.json");
-  const registry = JSON.parse(await readFile(registryPath, "utf8"));
+  const registry = JSON.parse(await readFile(path.join(root, "data", "projects.json"), "utf8"));
 
   errors.push(...validateSchemaValue(registrySchema, registry, "data/projects.json"));
   if (!Array.isArray(registry.projects)) return { errors, warnings };
@@ -142,6 +140,7 @@ export async function validateContentRepository({ root = ROOT, strictManifest = 
       errors.push(at + ": missing Runtime compatibility module " + expectedJs);
     }
 
+    if (project.type !== "gallery") continue;
     errors.push(...validateSchemaValue(detailSchema, detail, expectedJson));
     if (!Array.isArray(detail.photos)) continue;
     const folder = detail.folder;

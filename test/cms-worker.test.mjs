@@ -291,12 +291,12 @@ test("R2 image API rejects unsupported methods and requires a valid R2 binding",
   const bucket = makeR2Bucket();
   const response = await worker.fetch(
     new Request(workerOrigin + "/api/media/images", {
-      method: "DELETE",
+      method: "PUT",
       headers: { Cookie: await sessionCookie() }
     }),
     cmsEnv(bucket)
   );
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 405);
   assert.equal(bucket.writes.length, 0);
   assert.equal((bucket.deleted || []).length, 0);
 

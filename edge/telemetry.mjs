@@ -18,6 +18,30 @@ function safeEqual(a, b) {
   return diff === 0;
 }
 
+async function readBoundedBody(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 function validEvent(event) {
   if (!event || typeof event !== "object" || Array.isArray(event)) return false;
   const keys = Object.keys(event);
@@ -51,8 +75,8 @@ export async function handleTelemetryRequest(request, env) {
     if (!allowed) return response(429, { error: "rate_limited" });
     let payload;
     try {
-      const text = await request.text();
-      if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return response(413, { error: "payload_too_large" });
+      const text = await readBoundedBody(request);
+      if (text === null) return response(413, { error: "payload_too_large" });
       payload = JSON.parse(text);
     } catch { return response(400, { error: "invalid_json" }); }
     if (!payload || !Array.isArray(payload.events) || payload.events.length < 1 || payload.events.length > MAX_EVENTS || !payload.events.every(validEvent)) {

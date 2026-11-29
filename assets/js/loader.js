@@ -517,6 +517,7 @@ export async function loadProject(baseProj, pushHash) {
   }
 
   if (!ok && proj.data) {
+    window.dispatchEvent(new Event("ustzyix:project-load-error"));
     updateCount(
       `Could not load ${proj.data} — check file syntax.`
     );

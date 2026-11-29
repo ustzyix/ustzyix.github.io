@@ -16,6 +16,8 @@ but not limited to:
   - assets/css/ and assets/js/
   - data/ (project definitions, application data modules, and generated
     media lookup/manifest source files)
+  - diagnostics/
+  - edge/
   - scripts/
   - test/
   - .github/
@@ -48,14 +50,17 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================
 
 "Media" means the photographs, images, videos, audio, and other
-creative works contained in this repository, including but not limited
+creative works that are part of this project, whether stored in this
+repository, delivered from the project's Cloudflare R2 storage, or
+otherwise made available through the project, including but not limited
 to:
 
   - original media in images/ and videos/
+  - original media objects stored in the project's R2 bucket
   - generated image thumbnails in thumbs/
   - generated video previews in videos/preview/
   - generated video posters in videos/posters/
-  - audio files, if added to this repository
+  - audio files, if added to the repository or project storage
   - resized, compressed, converted, edited, or otherwise derivative
     versions of the foregoing
 

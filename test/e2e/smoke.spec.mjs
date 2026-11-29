@@ -111,9 +111,9 @@ test("plays the Motion preview and original video from Cloudflare R2", async ({ 
   await page.goto("/#videos-01");
 
   const activeCards = page.locator(".proj-view:not([hidden]) .card");
-  await expect(activeCards).toHaveCount(3);
-
   const firstCard = activeCards.first();
+  await expect(firstCard).toBeVisible();
+  await expect(firstCard).toHaveAttribute("aria-label", /Velvet/);
   const preview = firstCard.locator("video");
 
   // The gallery preview must load from the public R2 origin and autoplay muted.

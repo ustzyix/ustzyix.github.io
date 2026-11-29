@@ -416,11 +416,9 @@ function syncContentJson() {
   $("#content-media-count").textContent = state.contentDraftPhotos.length + " ITEMS";
 }
 function renderContentMediaEntries() {
-  const project = selectedContentProject();
-  const target = $("#content-media-list");
-  const empty = $("#content-media-empty");
+  const project = selectedContentProject(), target = $("#content-media-list"), empty = $("#content-media-empty");
   if (!project || !target) return;
-  const isVideo = project.folder === "videos";
+  const isVideo = project.folder === "videos", inventory = isVideo ? state.r2Videos : state.r2Images;
   const exifFields = [["camera","Camera"],["captured","Captured"],["aperture","Aperture"],["shutter","Shutter"],["focal","Focal length"],["iso","ISO"],["app","App"],["resolution","Resolution"]];
   target.innerHTML = state.contentDraftPhotos.map((item,index) => {
     const details = isVideo
@@ -434,14 +432,21 @@ function renderContentMediaEntries() {
           <label class="field-label media-form-wide">Preview path (optional)<input type="text" maxlength="240" data-media-index="${index}" data-media-field="preview" value="${escapeHtml(item.preview || "")}" placeholder="preview/example.preview.mp4"/></label>
         </div>`
       : `<fieldset class="exif-editor"><legend>EXIF / Image metadata</legend><div class="media-form-grid exif-grid">${exifFields.map(([key,label])=>`<label class="field-label">${label}<input type="text" maxlength="200" data-media-index="${index}" data-exif-field="${key}" value="${escapeHtml(item.exif?.[key] || "")}" placeholder="${label}"/></label>`).join("")}</div></fieldset>`;
+    const options = inventory.map(entry => {
+      const filename = entry.key.split("/").pop();
+      return `<option value="${escapeHtml(filename)}" ${item.file === filename ? "selected" : ""}>${escapeHtml(entry.name || filename)} · ${escapeHtml(filename)}</option>`;
+    }).join("");
     return `<article class="content-media-card">
-      <div class="content-media-card-top"><div><span class="media-entry-index">ITEM ${String(index+1).padStart(2,"0")}</span><strong>${escapeHtml(item.file || "Missing filename")}</strong></div>
+      <div class="content-media-card-top"><div><span class="media-entry-index">ITEM ${String(index+1).padStart(2,"0")}</span><strong>${escapeHtml(item.file || "New entry · source not selected")}</strong></div>
       <div class="media-order-actions">
         <button type="button" class="media-icon-button" data-media-action="up" data-media-index="${index}" aria-label="Move item up" ${index===0?"disabled":""}>↑</button>
         <button type="button" class="media-icon-button" data-media-action="down" data-media-index="${index}" aria-label="Move item down" ${index===state.contentDraftPhotos.length-1?"disabled":""}>↓</button>
         <button type="button" class="media-remove-button" data-media-action="remove" data-media-index="${index}">Remove</button>
       </div></div>
       <div class="media-form-grid">
+        <label class="field-label">Source file (R2)<select class="content-select" required data-media-index="${index}" data-media-field="file">
+          <option value="">Select an uploaded ${isVideo ? "video" : "image"}…</option>${options}
+        </select></label>
         <label class="field-label">Title<input type="text" maxlength="200" required data-media-index="${index}" data-media-field="title" value="${escapeHtml(item.title || "")}" placeholder="Media title"/></label>
         <label class="field-label">Subtitle<input type="text" maxlength="240" data-media-index="${index}" data-media-field="sub" value="${escapeHtml(item.sub || "")}" placeholder="Optional subtitle"/></label>
       </div>${details}
@@ -479,6 +484,15 @@ function renderContentMediaOptions(project) {
   }
   if (!items.length) placeholder.textContent = project.folder === "videos" ? "No R2 videos loaded" : "No R2 images loaded";
 }
+function addBlankContentMedia() {
+  const project = selectedContentProject();
+  if (!project) return;
+  state.contentDraftPhotos.push(project.folder === "videos"
+    ? { file: "", title: "", sub: "", ratio: 1, app: "", preview: "" }
+    : { file: "", title: "", sub: "", exif: { camera:"", captured:"", aperture:"", shutter:"", focal:"", iso:"", app:"", resolution:"" } });
+  renderContentMediaEntries();
+  $("#content-editor-status").textContent = "Blank media entry created. Select an R2 source file and complete its metadata before creating a Draft PR.";
+}
 function addSelectedContentMedia() {
   const project = selectedContentProject(), key = $("#content-media-select").value;
   if (!project || !key) return;
@@ -509,7 +523,17 @@ function handleMediaEditorInput(event) {
   const index = Number(event.target.dataset.mediaIndex);
   if (!Number.isInteger(index) || !state.contentDraftPhotos[index]) return;
   const field = event.target.dataset.mediaField, exifField = event.target.dataset.exifField;
-  if (field) { state.contentDraftPhotos[index][field] = field === "ratio" ? Number(event.target.value) : event.target.value; syncContentJson(); }
+  if (field === "file") {
+    const filename = event.target.value;
+    if (filename && state.contentDraftPhotos.some((entry, entryIndex) => entryIndex !== index && entry?.file === filename)) {
+      $("#content-editor-status").textContent = filename + " is already listed in this project.";
+      event.target.value = state.contentDraftPhotos[index].file || "";
+      return;
+    }
+    state.contentDraftPhotos[index].file = filename;
+    if (filename && !state.contentDraftPhotos[index].title) state.contentDraftPhotos[index].title = filename.replace(/\\.[^.]+$/, "");
+    renderContentMediaEntries();
+  } else if (field) { state.contentDraftPhotos[index][field] = field === "ratio" ? Number(event.target.value) : event.target.value; syncContentJson(); }
   else if (exifField) { const item = state.contentDraftPhotos[index]; item.exif = {...(item.exif || {})}; item.exif[exifField] = event.target.value; syncContentJson(); }
 }
 function handleMediaEditorClick(event) {
@@ -688,6 +712,7 @@ $("#content-project-select").addEventListener("change", (event) => { state.selec
 $("#reload-content-button").addEventListener("click", loadContentProjects);
 $("#create-content-pr-button").addEventListener("click", createContentPullRequest);
 $("#add-content-media-button").addEventListener("click", addSelectedContentMedia);
+$("#add-blank-content-media-button").addEventListener("click", addBlankContentMedia);
 $("#content-media-list").addEventListener("input", handleMediaEditorInput);
 $("#content-media-list").addEventListener("change", handleMediaEditorInput);
 $("#content-media-list").addEventListener("click", handleMediaEditorClick);

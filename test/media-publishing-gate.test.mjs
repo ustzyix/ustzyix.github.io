@@ -271,4 +271,7 @@ test("Publishing Gate workflow has no publish, upload, or deployment job", async
   assert.ok(!workflow.includes("wrangler deploy"));
   assert.ok(!workflow.includes("upload-previews"));
   assert.ok(!workflow.includes("upload-all"));
+  assert.ok(workflow.includes("verify_published_assets:"));
+  assert.ok(workflow.includes("github.event_name == 'workflow_dispatch' && inputs.verify_published_assets"));
+  assert.ok(workflow.includes("Artifact Ready is not Publishing Ready."));
 });

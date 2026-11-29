@@ -10,3 +10,8 @@ ORIGIN_URL = "https://ustzyix.github.io"
 
 [vars]
 ORIGIN_URL = "https://ustzyix.github.io"
+
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "ustzyix-telemetry"
+database_id = "64a53c28-ee14-4d53-934a-7f8d71349ae0"

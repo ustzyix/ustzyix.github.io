@@ -1,0 +1,171 @@
+import { GALLERY } from "../data/projects.js";
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const state = { projects: [], media: [], activeProject: null, view: "overview" };
+
+function safeProjectPath(value) {
+  return typeof value === "string" && /^data\/[a-z0-9-]+\.js$/i.test(value);
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+function mediaKind(item, project) {
+  const source = String(item.file || "");
+  return project.folder === "videos" || /\.(mp4|webm|mov|m4v)$/i.test(source) ? "VIDEO" : "IMAGE";
+}
+function thumbnailFor(item, project) {
+  const file = String(item.file || "");
+  if (mediaKind(item, project) === "VIDEO") {
+    return "/videos/posters/" + encodeURIComponent(file.replace(/\.[^.]+$/, ".webp"));
+  }
+  return "/thumbs/" + encodeURIComponent(file.replace(/\.[^.]+$/, ".webp"));
+}
+function bindImageFallbacks(root) {
+  root.querySelectorAll("img").forEach((image) => {
+    image.addEventListener("error", () => { image.hidden = true; }, { once: true });
+  });
+}
+function imageMarkup(src, alt, fallback) {
+  return `<div class="project-cover"><div class="cover-fallback">${escapeHtml(fallback)}</div><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy"/></div>`;
+}
+function projectCard(project) {
+  const count = project.items.length;
+  return `<article class="project-card" tabindex="0" role="button" data-project-id="${escapeHtml(project.id)}" aria-label="Open ${escapeHtml(project.title)} project">
+    ${imageMarkup(project.share?.imageSource || "", project.share?.imageAlt || project.title, project.code || "u")}
+    <div class="project-meta">
+      <div class="project-topline"><span class="project-code">${escapeHtml(project.code || project.id)}</span><span class="type-pill">${escapeHtml(project.type || "PROJECT")}</span></div>
+      <h3 class="project-name">${escapeHtml(project.title)}</h3><p class="project-sub">${escapeHtml(project.sub || "")}</p>
+      <div class="project-bottom"><span>${escapeHtml(project.year || "—")}</span><span>${count} ITEMS&nbsp; ↗</span></div>
+    </div>
+  </article>`;
+}
+function mediaRow(item) {
+  const kind = item.kind;
+  const thumb = item.thumbnail;
+  return `<article class="media-row"><div class="media-thumb">${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy"/>` : '<span class="media-thumb-fallback">MEDIA</span>'}</div><div><div class="media-name">${escapeHtml(item.title || item.file || "Untitled")}</div><div class="media-detail">${escapeHtml(item.projectTitle)} · ${escapeHtml(item.file || "No filename")}</div></div><span class="media-kind">${escapeHtml(kind)}</span></article>`;
+}
+async function loadProjects() {
+  const entries = Array.isArray(GALLERY?.projects) ? GALLERY.projects : [];
+  const projects = await Promise.all(entries.map(async (entry) => {
+    if (!entry || !safeProjectPath(entry.data)) {
+      return { ...entry, items: [], loadError: "Invalid project data path" };
+    }
+    try {
+      const moduleUrl = new URL("../" + entry.data, import.meta.url);
+      const module = await import(moduleUrl.href);
+      const detail = module.default || {};
+      const items = Array.isArray(detail.photos) ? detail.photos : [];
+      return { ...entry, folder: detail.folder || "", items };
+    } catch {
+      return { ...entry, items: [], loadError: "Project data could not be loaded" };
+    }
+  }));
+  state.projects = projects;
+  state.media = projects.flatMap((project) => project.items.map((item) => ({
+    ...item,
+    kind: mediaKind(item, project),
+    thumbnail: thumbnailFor(item, project),
+    projectId: project.id,
+    projectTitle: project.title || project.id
+  })));
+  render();
+}
+function renderStats() {
+  const images = state.media.filter((item) => item.kind === "IMAGE").length;
+  const videos = state.media.length - images;
+  $("#stat-projects").textContent = String(state.projects.length);
+  $("#stat-media").textContent = String(state.media.length);
+  $("#stat-images").textContent = String(images);
+  $("#stat-videos").textContent = String(videos);
+  $("#nav-project-count").textContent = String(state.projects.length);
+}
+function renderProjectCards(target, projects) {
+  target.innerHTML = projects.map(projectCard).join("");
+  bindImageFallbacks(target);
+  target.querySelectorAll("[data-project-id]").forEach((card) => {
+    const open = () => showProject(card.dataset.projectId);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
+  });
+}
+function renderMedia(target, items) {
+  target.innerHTML = items.map(mediaRow).join("");
+  bindImageFallbacks(target);
+}
+function render() {
+  renderStats();
+  renderProjectCards($("#overview-projects"), state.projects);
+  const projectQuery = ($("#project-search")?.value || "").trim().toLowerCase();
+  const matchingProjects = state.projects.filter((project) =>
+    [project.title, project.sub, project.id, project.year].join(" ").toLowerCase().includes(projectQuery)
+  );
+  renderProjectCards($("#all-projects"), matchingProjects);
+  $("#project-result-count").textContent = `${matchingProjects.length} PROJECTS`;
+  $("#projects-empty").hidden = matchingProjects.length > 0;
+
+  const mediaQuery = ($("#media-search")?.value || "").trim().toLowerCase();
+  const matchingMedia = state.media.filter((item) =>
+    [item.title, item.sub, item.file, item.projectTitle, item.kind].join(" ").toLowerCase().includes(mediaQuery)
+  );
+  renderMedia($("#media-list"), matchingMedia);
+  $("#media-result-count").textContent = `${matchingMedia.length} ITEMS`;
+  $("#media-empty").hidden = matchingMedia.length > 0;
+  $("#last-updated").textContent = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+function setView(view) {
+  state.view = view;
+  document.querySelectorAll(".view").forEach((section) => {
+    const visible = section.id === "view-" + view;
+    section.hidden = !visible;
+    section.classList.toggle("is-visible", visible);
+  });
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.view === view);
+  });
+  const names = { overview: "Overview", projects: "Projects", media: "Media Library", "project-detail": "Project detail" };
+  $("#current-section").textContent = names[view] || "Overview";
+}
+function showProject(projectId) {
+  const project = state.projects.find((entry) => entry.id === projectId);
+  if (!project) return;
+  state.activeProject = project;
+  const rows = project.items.map((item) => ({
+    ...item,
+    kind: mediaKind(item, project),
+    thumbnail: thumbnailFor(item, project),
+    projectTitle: project.title
+  }));
+  $("#project-detail").innerHTML = `
+    <div class="detail-heading"><div><p class="eyebrow">${escapeHtml(project.code || project.id)} / PROJECT RECORD</p><h1 id="detail-title">${escapeHtml(project.title)}</h1><p class="page-description">${escapeHtml(project.sub || "")} · ${escapeHtml(project.year || "—")}</p></div><span class="snapshot-tag">READ ONLY</span></div>
+    <p class="detail-summary">${rows.length} media entries · Source: ${escapeHtml(project.data || "—")}</p>
+    <div class="detail-list">${rows.map((item) => `<article class="detail-row"><div class="media-thumb"><img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy"/></div><div class="detail-row-main"><strong>${escapeHtml(item.title || item.file || "Untitled")}</strong><small>${escapeHtml(item.sub || item.file || "")}</small></div><span class="detail-side">${escapeHtml(item.kind)}</span></article>`).join("")}</div>`;
+  bindImageFallbacks($("#project-detail"));
+  setView("project-detail");
+}
+document.querySelectorAll("[data-view]").forEach((button) => {
+  button.addEventListener("click", () => setView(button.dataset.view));
+});
+document.querySelectorAll("[data-go]").forEach((button) => {
+  button.addEventListener("click", () => setView(button.dataset.go));
+});
+$("#project-search").addEventListener("input", render);
+$("#media-search").addEventListener("input", render);
+$("#back-projects").addEventListener("click", () => setView("projects"));
+$("#refresh-button").addEventListener("click", async () => {
+  $("#refresh-button").disabled = true;
+  $("#status-message").textContent = "Reloading project data";
+  await loadProjects();
+  $("#refresh-button").disabled = false;
+  $("#status-message").textContent = "Project data reloaded";
+});
+loadProjects().catch(() => {
+  $("#status-message").textContent = "Project data could not be loaded";
+  $("#overview-projects").innerHTML = '<p class="empty-state">Unable to load project registry. Check the repository data modules.</p>';
+});

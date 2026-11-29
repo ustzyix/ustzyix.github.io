@@ -175,8 +175,11 @@ async function startLogin(request, env) {
   if (session) return redirect("/admin/", 303);
 
   const state = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+  const verifier = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+  const challengeBytes = await crypto.subtle.digest("SHA-256", encoder.encode(verifier));
+  const challenge = base64UrlEncode(new Uint8Array(challengeBytes));
   const expires = Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS;
-  const stateValue = state + "." + expires;
+  const stateValue = state + "." + expires + "." + verifier;
   const signature = await signText(stateValue, env.CMS_SESSION_SECRET);
   const stateCookie = stateValue + "." + signature;
   const authorize = new URL("https://github.com/login/oauth/authorize");
@@ -184,6 +187,10 @@ async function startLogin(request, env) {
   authorize.searchParams.set("redirect_uri", new URL("/auth/callback", env.CMS_WORKER_ORIGIN).toString());
   authorize.searchParams.set("scope", "read:user");
   authorize.searchParams.set("state", state);
+  authorize.searchParams.set("code_challenge", challenge);
+  authorize.searchParams.set("code_challenge_method", "S256");
+  authorize.searchParams.set("allow_signup", "false");
+  authorize.searchParams.set("prompt", "select_account");
 
   return redirect(authorize.toString(), 302, {
     "Set-Cookie": cookie(STATE_COOKIE, stateCookie, STATE_TTL_SECONDS)
@@ -197,15 +204,15 @@ async function finishLogin(request, env) {
   const state = url.searchParams.get("state");
   const stateCookie = getCookie(request, STATE_COOKIE);
   const parts = stateCookie.split(".");
-  if (parts.length !== 3 || !state || state !== parts[0]) {
+  if (parts.length !== 4 || !state || state !== parts[0]) {
     return textResponse("OAuth state validation failed.", 400, { "Set-Cookie": clearCookie(STATE_COOKIE) });
   }
 
-  const stateValue = parts[0] + "." + parts[1];
+  const stateValue = parts[0] + "." + parts[1] + "." + parts[2];
   const expires = Number(parts[1]);
   const stateValid = Number.isInteger(expires) &&
     expires > Math.floor(Date.now() / 1000) &&
-    await verifyText(stateValue, parts[2], env.CMS_SESSION_SECRET);
+    await verifyText(stateValue, parts[3], env.CMS_SESSION_SECRET);
   if (!stateValid || !code) {
     return textResponse("OAuth state validation failed.", 400, { "Set-Cookie": clearCookie(STATE_COOKIE) });
   }
@@ -222,7 +229,8 @@ async function finishLogin(request, env) {
         client_id: env.CMS_GITHUB_CLIENT_ID,
         client_secret: env.CMS_GITHUB_CLIENT_SECRET,
         code,
-        redirect_uri: new URL("/auth/callback", env.CMS_WORKER_ORIGIN).toString()
+        redirect_uri: new URL("/auth/callback", env.CMS_WORKER_ORIGIN).toString(),
+        code_verifier: parts[2]
       })
     });
     if (!tokenResponse.ok) {

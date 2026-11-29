@@ -23,7 +23,7 @@ The Worker uses the GitHub OAuth web application flow with the minimum `read:use
 7. Every dashboard asset request and session request revalidates the signed session and current allowlist.
 8. Logout clears the session cookie.
 
-The allowlist is checked on every request, so changing it invalidates sessions for the previous account. The Worker has no repository write, R2 upload, or delete endpoint in this phase.
+The login and immutable numeric user ID are both checked on every request. This prevents a renamed or reassigned username from inheriting access. Changing either allowlist value invalidates sessions for the previous account. The Worker has no repository write, R2 upload, or delete endpoint in this phase.
 
 ## Required Cloudflare configuration
 
@@ -32,6 +32,7 @@ Set these values as Worker secrets after creating a GitHub OAuth App:
 - `CMS_GITHUB_CLIENT_ID`
 - `CMS_GITHUB_CLIENT_SECRET`
 - `CMS_ALLOWED_GITHUB_LOGIN` — the exact GitHub login authorized to access the dashboard
+- `CMS_ALLOWED_GITHUB_USER_ID` — the immutable numeric GitHub user ID for that same account
 - `CMS_SESSION_SECRET` — at least 32 random bytes
 
 The OAuth App callback URL must exactly equal:

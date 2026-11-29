@@ -5,6 +5,12 @@ on:
     branches: [phase-3d/manifest-source-sync]
     paths:
       - 'scripts/sync-media-manifest.mjs'
+      - 'scripts/r2-storage.mjs'
+      - 'scripts/media-plan.mjs'
+      - 'scripts/validate-media-lifecycle.mjs'
+      - 'test/r2-storage.test.mjs'
+      - 'test/media-lifecycle-orchestrator.test.mjs'
+      - 'test/media-lifecycle-validator.test.mjs'
       - 'test/media-manifest-sync.test.mjs'
       - 'data/projects.json'
       - 'data/videos-*.json'

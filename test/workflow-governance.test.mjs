@@ -73,7 +73,7 @@ jobs:
     steps:
       - run: python -m pip install --only-binary=:all: --no-deps -r requirements.txt
 `;
-  assert.ok(validateWorkflowGovernance("make-thumbs.yml", workflow)
+  assert.ok(validateWorkflowGovernance("other.yml", workflow)
     .some((error) => error.includes("YAML block scalar")));
 });
 
@@ -88,5 +88,5 @@ jobs:
       - run: |
           python -m pip install --only-binary=:all: --no-deps -r requirements.txt
 `;
-  assert.deepEqual(validateWorkflowGovernance("make-thumbs.yml", workflow), []);
+  assert.deepEqual(validateWorkflowGovernance("other.yml", workflow), []);
 });

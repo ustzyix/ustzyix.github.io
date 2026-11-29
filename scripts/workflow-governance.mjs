@@ -2,7 +2,7 @@ export function validateWorkflowGovernance(name, content) {
   const errors = [];
 
   for (const [index, line] of content.split(/\r?\n/).entries()) {
-    const inlineRun = line.match(/^\\s*run:\\s+(.+)$/);
+    const inlineRun = line.match(/^\s*run:\s+(.+)$/);
     if (inlineRun && inlineRun[1].includes("--only-binary=:all:")) {
       errors.push(`line ${index + 1}: commands containing --only-binary=:all: must use a YAML block scalar (run: |).`);
     }

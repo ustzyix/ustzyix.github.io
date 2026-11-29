@@ -391,14 +391,15 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published_assets }}
     needs: [verify-r2, verify-git, validate-runtime]
     runs-on: ubuntu-24.04
-    permissions: {}
+    permissions:
+      pages: read
     steps:
       - name: Require every Publishing Gate check
         env:
+          GH_TOKEN: ${{ github.token }}
           R2_RESULT: ${{ needs.verify-r2.result }}
           GIT_RESULT: ${{ needs.verify-git.result }}
           RUNTIME_RESULT: ${{ needs.validate-runtime.result }}
-          PAGES_DEPLOYMENT_MODE: ${{ vars.PAGES_DEPLOYMENT_MODE }}
         shell: bash
         run: |
           set -euo pipefail
@@ -409,8 +410,13 @@ jobs:
             echo "::error::Publishing Gate blocked: one or more verification stages did not pass."
             exit 1
           fi
-          if [[ "$PAGES_DEPLOYMENT_MODE" != "actions" ]]; then
-            echo "::error::Deployment mode is not confirmed as GitHub Actions. Branch-based Pages deployments cannot be blocked by this gate."
+          if ! PAGES_BUILD_TYPE="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')"; then
+            echo "::error::Unable to read GitHub Pages build_type; refusing to pass the Deployment Gate."
+            exit 1
+          fi
+          echo "GitHub Pages build_type: $PAGES_BUILD_TYPE"
+          if [[ "$PAGES_BUILD_TYPE" != "workflow" ]]; then
+            echo "::error::GitHub Pages is not configured for workflow-based deployments (build_type=workflow)."
             exit 1
           fi
           echo "Publishing Gate passed. Website deployment remains intentionally disabled in Phase 3D."

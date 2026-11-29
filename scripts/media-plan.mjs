@@ -46,7 +46,10 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
       }
       if (!Number.isSafeInteger(record.contentLength) || record.contentLength < 0 ||
           !/^[a-f0-9]{64}$/i.test(record.sha256 || "") ||
-          !["remote-metadata-sha256-matched", "downloaded-bytes-sha256"].includes(record.verification)) {
+          !["remote-metadata-sha256-matched", "downloaded-bytes-sha256"].includes(record.verification) ||
+          (record.remoteSha256 !== null && !/^[a-f0-9]{64}$/i.test(record.remoteSha256 || "")) ||
+          (record.verification === "remote-metadata-sha256-matched" && !record.remoteSha256) ||
+          (record.verification === "downloaded-bytes-sha256" && record.remoteSha256 !== null)) {
         throw new Error("R2 source integrity record is incomplete: " + record.key);
       }
       r2Integrity.set(record.key, record);
@@ -76,6 +79,15 @@ export async function createMediaPlan({ root = process.cwd(), env = process.env,
   }
   const missing = [...references.keys()].filter(name => !listed.has(name));
   if (missing.length) throw new Error("Project JSON videos missing from MEDIA_MANIFEST: " + missing.join(", "));
+  if (env.REQUIRE_R2_SOURCE_INTEGRITY === "1") {
+    const expectedKeys = new Set([...references.keys()].map(name => "videos/" + name));
+    for (const key of r2Integrity.keys()) {
+      if (!expectedKeys.has(key)) throw new Error("R2 source integrity manifest contains an unreferenced object: " + key);
+    }
+    for (const key of expectedKeys) {
+      if (!r2Integrity.has(key)) throw new Error("R2 source integrity manifest is missing an Original: " + key);
+    }
+  }
   const orphaned = [...listed].filter(name => !references.has(name));
   const items = [];
   for (const [filename, reference] of [...references.entries()].sort(([a],[b]) => a.localeCompare(b))) {

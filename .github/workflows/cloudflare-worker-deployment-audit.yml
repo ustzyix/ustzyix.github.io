@@ -1,0 +1,66 @@
+name: Cloudflare Worker Deployment Audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "35 3 * * *"
+
+permissions: {}
+
+concurrency:
+  group: cloudflare-worker-deployment-audit
+  cancel-in-progress: false
+
+jobs:
+  deployment-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read latest Worker deployment metadata
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_NAME: ustzyix-github-io
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+            echo "::error::Required Cloudflare repository secret or variable is missing."
+            exit 1
+          fi
+
+          response="$(mktemp)"
+          trap 'rm -f "$response"' EXIT
+
+          status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+            --get "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME/deployments" \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            --header "Accept: application/json")"
+
+          if [[ "$status" != "200" ]]; then
+            echo "::error::Cloudflare deployment metadata request failed with HTTP $status."
+            jq -r '.errors[]?.message // empty' "$response" || true
+            exit 1
+          fi
+
+          if ! jq -e '.success == true and (.result.deployments | type == "array" and length > 0)' "$response" >/dev/null; then
+            echo "::error::Cloudflare returned no successful deployment metadata."
+            jq -r '.errors[]?.message // empty' "$response" || true
+            exit 1
+          fi
+
+          echo "Cloudflare Worker: $WORKER_NAME"
+          echo "Latest deployment (first item is actively serving traffic):"
+          jq -r '
+            .result.deployments[0] |
+            "deployment_id=(.id)",
+            "created_on=(.created_on)",
+            "source=(.source)",
+            "strategy=(.strategy)",
+            "versions=((.versions // []) | map("\(.version_id):\(.percentage)%") | join(", "))",
+            "message=(.annotations["workers/message"] // "not provided")",
+            "triggered_by=(.annotations["workers/triggered_by"] // "not provided")"
+          ' "$response"
+
+          echo "::notice::Read-only deployment metadata retrieved. This audit does not verify the deployed bundle against a Git commit and does not inspect historical Observability logs."

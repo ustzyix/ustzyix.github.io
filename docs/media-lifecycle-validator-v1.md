@@ -7,7 +7,7 @@
 1. **JSON ↔ Manifest:** compares video filenames referenced by Gallery detail JSON with `MEDIA_MANIFEST.videos`. Missing project references and duplicates are errors. Orphan manifest entries are warnings during compatibility rollout.
 2. **R2 Original/Preview:** optional `--verify-r2` performs HTTPS `HEAD` requests only. It checks Original and convention-derived Preview paths and their Content-Type. It never uploads, overwrites, deletes, or downloads an object. Set `MEDIA_STORAGE_BASE_URL` to the public R2 origin.
 3. **Git Poster:** checks the explicit `poster`/`thumb` path or convention `videos/posters/<stem>.webp` as a non-empty repository file. SHA-256 is recorded for audit.
-4. **Source Lock:** checks a supplied `media-plan.json` against checked-out Git HEAD/tree and SHA-256 of `data/projects.json` and `data/thumbs.js`.
+4. **Source Lock:** checks a supplied `media-plan.json` against checked-out Git HEAD/tree and SHA-256 of `data/projects.json`, every Gallery detail JSON, and `data/thumbs.js`.
 
 ## Media Plan v1
 
@@ -19,7 +19,8 @@
     "commit": "<40-character commit SHA>",
     "tree": "<40-character tree SHA>",
     "projectJsonSha256": "<64-character SHA-256>",
-    "manifestSha256": "<64-character SHA-256>"
+    "manifestSha256": "<64-character SHA-256>",
+    "detailJsonSha256": { "videos-01": "<64-character SHA-256>" }
   },
   "pipeline": { "version": "media-pipeline-v1" },
   "run": { "id": 1, "attempt": 1 }

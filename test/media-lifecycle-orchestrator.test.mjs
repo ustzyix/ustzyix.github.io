@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createMediaPlan } from "../scripts/media-plan.mjs";
+import { validateSourceLock } from "../scripts/validate-media-lifecycle.mjs";
+
+test("Media Plan locks JSON and Manifest inputs and derives stable per-media idempotency", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "media-plan-"));
+  try {
+    await mkdir(path.join(root, "data"), { recursive: true });
+    await mkdir(path.join(root, "videos"), { recursive: true });
+    await writeFile(path.join(root, "data/projects.json"), JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] }));
+    await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({ folder: "videos", photos: [{ file: "clip.mp4" }] }));
+    await writeFile(path.join(root, "data/thumbs.js"), 'export const MEDIA_MANIFEST = {"videos":["clip.mp4"]};\n');
+    await writeFile(path.join(root, "videos/clip.mp4"), Buffer.from("original-video-bytes"));
+    const env = {
+      SOURCE_COMMIT: "a".repeat(40), SOURCE_TREE: "b".repeat(40),
+      GITHUB_REPOSITORY: "owner/repo", GITHUB_RUN_ID: "12", GITHUB_RUN_ATTEMPT: "1"
+    };
+    const first = await createMediaPlan({ root, env });
+    const second = await createMediaPlan({ root, env });
+    assert.equal(first.plan.items[0].idempotencyKey, second.plan.items[0].idempotencyKey);
+    assert.equal(first.plan.source.commit, env.SOURCE_COMMIT);
+    assert.match(first.plan.source.detailJsonSha256["videos-01"], /^[a-f0-9]{64}$/);
+    assert.match(first.plan.items[0].originalSha256, /^[a-f0-9]{64}$/);
+    assert.match(first.cacheKey, /^[a-f0-9]{64}$/);
+    const saved = JSON.parse(await readFile(path.join(root, "media-plan.json"), "utf8"));
+    assert.equal(saved.items.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Media Plan fails closed when Project JSON is missing from Manifest", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "media-plan-mismatch-"));
+  try {
+    await mkdir(path.join(root, "data"), { recursive: true });
+    await mkdir(path.join(root, "videos"), { recursive: true });
+    await writeFile(path.join(root, "data/projects.json"), JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] }));
+    await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({ folder: "videos", photos: [{ file: "missing.mp4" }] }));
+    await writeFile(path.join(root, "data/thumbs.js"), 'export const MEDIA_MANIFEST = {"videos":[]};\n');
+    await assert.rejects(() => createMediaPlan({
+      root, env: { SOURCE_COMMIT: "a".repeat(40), SOURCE_TREE: "b".repeat(40), GITHUB_RUN_ID: "1", GITHUB_RUN_ATTEMPT: "1" }
+    }), /missing from MEDIA_MANIFEST/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Orchestrator workflow declares source-locked DAG, concurrency, cache and artifact attestation", async () => {
+  const source = await readFile(new URL("../.github/workflows/media-lifecycle.yml", import.meta.url), "utf8");
+  for (const fragment of [
+    "concurrency:", "cancel-in-progress: false", "resolve-source:", "validate-source:",
+    "prepare-media:", "generate-media:", "verify-artifact:", "attest-artifact:",
+    "artifact-ready:", "media-lifecycle-bundle", "actions/attest@", "actions/cache/restore@",
+    "ref: ${{ needs.resolve-source.outputs.source_sha }}"
+  ]) assert.ok(source.includes(fragment), "workflow missing " + fragment);
+  assert.ok(!source.includes("upload-all"));
+  assert.ok(!source.includes("git push"));
+  assert.ok(!source.includes("wrangler deploy"));
+});
+
+test("Source Lock verifies commit, tree, registry, Manifest, and each Gallery detail digest", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "source-lock-"));
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  try {
+    await mkdir(path.join(root, "data"), { recursive: true });
+    const registry = JSON.stringify({ projects: [{ id: "videos-01", type: "gallery" }] });
+    const detail = JSON.stringify({ folder: "videos", photos: [] });
+    const manifest = 'export const MEDIA_MANIFEST = {"videos":[]};\\n';
+    await writeFile(path.join(root, "data/projects.json"), registry);
+    await writeFile(path.join(root, "data/videos-01.json"), detail);
+    await writeFile(path.join(root, "data/thumbs.js"), manifest);
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["config", "user.email", "test@example.invalid"], { cwd: root });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: root });
+    execFileSync("git", ["add", "data"], { cwd: root });
+    execFileSync("git", ["commit", "-qm", "fixture"], { cwd: root });
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    const tree = execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: root, encoding: "utf8" }).trim();
+    const plan = {
+      schemaVersion: 1,
+      source: {
+        repository: "owner/repo", commit, tree,
+        projectJsonSha256: digest(registry), manifestSha256: digest(manifest),
+        detailJsonSha256: { "videos-01": digest(detail) }
+      },
+      pipeline: { version: "1.0.0" }, run: { id: 1, attempt: 1 }
+    };
+    await writeFile(path.join(root, "media-plan.json"), JSON.stringify(plan));
+    const valid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
+    assert.deepEqual(valid.errors, []);
+    await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({ folder: "videos", photos: [{ file: "changed.mp4" }] }));
+    const invalid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
+    assert.ok(invalid.errors.some(value => value.includes("videos-01.json SHA-256 mismatch")));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

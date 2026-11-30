@@ -6,6 +6,7 @@ on:
     branches:
       - phase-3e/integration-test-coverage
       - phase-3e/fix-full-suite-assertions
+      - phase-3e/source-lock-validator-ci
   pull_request:
     branches:
       - phase-3d/publication-preparation

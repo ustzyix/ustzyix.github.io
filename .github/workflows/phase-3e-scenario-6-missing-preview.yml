@@ -1,0 +1,88 @@
+name: Phase 3E Scenario 6 - Missing Preview Publishing Gate
+
+on:
+  push:
+    branches:
+      - phase-3e/scenario-6-missing-preview
+    paths:
+      - '.github/workflows/phase-3e-scenario-6-missing-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-3e-scenario-6-missing-preview-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  missing-preview-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Execute isolated Missing Preview Publishing Gate test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p phase3e-scenario6-evidence
+          set +e
+          node --test --test-name-pattern='Phase 3E scenario 6' test/phase-3e-evidence-scenarios.test.mjs 2>&1 | tee phase3e-scenario6-evidence/missing-preview-gate.log
+          test_exit=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$test_exit" > phase3e-scenario6-evidence/test.exit
+          if [[ "$test_exit" -ne 0 ]]; then
+            echo "::error::Missing Preview Publishing Gate did not fail closed as expected."
+            exit "$test_exit"
+          fi
+
+      - name: Record Missing Preview evidence
+        if: always()
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          let testExit = 'not-recorded';
+          try { testExit = (await readFile('phase3e-scenario6-evidence/test.exit', 'utf8')).trim(); } catch {}
+          const report = {
+            scenario: 6,
+            name: 'Missing Preview blocks read-only R2 Publishing Gate while Original remains present',
+            run_id: process.env.RUN_ID,
+            run_attempt: Number(process.env.RUN_ATTEMPT),
+            head_sha: process.env.HEAD_SHA,
+            test_exit_code: testExit,
+            expected_original: 'HeadObject succeeds with locked SHA-256',
+            expected_preview: 'HeadObject returns 404 Not Found',
+            expected_gate_behavior: 'fail closed with role=Preview and the exact Preview object key; no Original error',
+            fixture: 'in-memory read-only HeadObject mock; no live R2 credentials or endpoint access',
+            r2_access: false,
+            r2_write: false,
+            production_deployment: false,
+            original_objects_mutated: false
+          };
+          await writeFile('phase3e-scenario6-evidence/attempt-evidence.json', JSON.stringify(report, null, 2) + '\n');
+          console.log(JSON.stringify(report, null, 2));
+          NODE
+
+      - name: Upload Scenario 6 evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-scenario-6-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: phase3e-scenario6-evidence/
+          if-no-files-found: error
+          retention-days: 14

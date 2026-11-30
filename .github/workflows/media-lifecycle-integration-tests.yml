@@ -61,12 +61,14 @@ jobs:
           if ! git diff --quiet "$EXPECTED_SOURCE_SHA" HEAD -- . \
             ':!test/**' \
             ':!.github/workflows/media-lifecycle-integration-tests.yml' \
-            ':!.github/workflows/phase-3e-external-gates.yml'; then
+            ':!.github/workflows/phase-3e-external-gates.yml' \
+            ':!.github/workflows/media-lifecycle.yml'; then
             echo "::error::Application source differs from the locked commit outside test harness files."
             git diff --name-only "$EXPECTED_SOURCE_SHA" HEAD -- . \
               ':!test/**' \
               ':!.github/workflows/media-lifecycle-integration-tests.yml' \
-              ':!.github/workflows/phase-3e-external-gates.yml'
+              ':!.github/workflows/phase-3e-external-gates.yml' \
+              ':!.github/workflows/media-lifecycle.yml'
             exit 1
           fi
           source_tree="$(git rev-parse "$EXPECTED_SOURCE_SHA^{tree}")"

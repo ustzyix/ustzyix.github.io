@@ -408,9 +408,9 @@ jobs:
             e2eReadsR2Original: e2e.includes('plays the Motion preview and original video from Cloudflare R2'),
             e2eReadsR2Preview: e2e.includes('/videos/preview/008.END_1.preview.mp4'),
             noR2Credentials: !/secrets\.R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY|READ_ACCESS_KEY_ID|READ_SECRET_ACCESS_KEY)/.test(executionWorkflow),
-            noR2MutationCommands: !/\b(?:wrangler\s+r2|upload-previews|put-object|delete-object)\b/i.test(workflow),
-            noGitPush: !/\bgit\s+push\b/i.test(workflow),
-            noProductionDeployment: !/\bdeploy-pages\b|\bwrangler\s+deploy\b/i.test(workflow),
+            noR2MutationCommands: !/\b(?:wrangler\s+r2|upload-previews|put-object|delete-object)\b/i.test(executionWorkflow),
+            noGitPush: !/\bgit\s+push\b/i.test(executionWorkflow),
+            noProductionDeployment: !/\bdeploy-pages\b|\bwrangler\s+deploy\b/i.test(executionWorkflow),
             fullE2EConfigured: executionWorkflow.includes('npx playwright test --reporter=json')
           };
           if (Object.values(safetyChecks).some(value => value !== true)) {

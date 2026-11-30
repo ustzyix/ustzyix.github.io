@@ -62,9 +62,483 @@ jobs:
             ':!test/**' \
             ':!.github/workflows/media-lifecycle-integration-tests.yml' \
             ':!.github/workflows/phase-3e-external-gates.yml')"
-          if [[ "$changed_protected_files" != ".github/workflows/media-lifecycle.yml" ]]; then
-            echo "::error::Only the Orchestrator trigger workflow may differ from the locked application source."
+          expected_protected_files=
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          const locked = execFileSync('git', ['show', process.env.EXPECTED_SOURCE_SHA + ':.github/workflows/media-lifecycle.yml'], { encoding: 'utf8' });
+          const actual = readFileSync('.github/workflows/media-lifecycle.yml', 'utf8');
+          const trigger = `on:
+            # Candidate-branch merge test: run the real Orchestrator only after a commit
+            # lands on the protected Phase 3D candidate branch. Test-only pushes do not
+            # match these paths, so the integration harness cannot trigger media work.
+            push:
+              branches:
+                - phase-3d/publication-preparation
+              paths:
+                - 'data/projects.json'
+                - 'data/videos-*.json'
+                - 'data/thumbs.js'
+                - 'data/media-storage.js'
+                - 'videos/**'
+                - '.github/workflows/media-lifecycle.yml'
+                - 'scripts/media-publishing-gate.mjs'
+                - 'scripts/media-lifecycle-generate.mjs'
+                - 'scripts/media-publication-preparation.mjs'
+                - '.github/workflows/media-publication-preparation.yml'
+          `;
+          const expected = locked.replace('on:\n  pull_request:', trigger + '  pull_request:');
+          if (expected === locked || actual !== expected) {
+            throw new Error('Orchestrator workflow differs beyond the exact candidate push-trigger addition.');
+          }
+          console.log('Source Lock verified: only the reviewed candidate push-trigger block was added.');
+          NODE
+          source_tree="$(git rev-parse "$EXPECTED_SOURCE_SHA^{tree}")"
+          test_commit="$(git rev-parse HEAD)"
+          test_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          {
+            echo "source_sha=$EXPECTED_SOURCE_SHA"
+            echo "source_tree=$source_tree"
+            echo "source_branch=$EXPECTED_SOURCE_BRANCH"
+            echo "test_commit=$test_commit"
+            echo "test_branch=$test_branch"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Phase 3E Source Lock"
+            echo "- Locked application commit: $EXPECTED_SOURCE_SHA"
+            echo "- Locked application branch: $EXPECTED_SOURCE_BRANCH"
+            echo "- Locked application tree: $source_tree"
+            echo "- Test harness branch: $test_branch"
+            echo "- Test harness commit: $test_commit"
+            echo "- Protected application paths match the locked commit."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  source-integrity:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Validate actual content schemas and strict Manifest parity
+        run: node scripts/validate-content-schema.mjs --strict-manifest
+      - name: Validate locked JSON and Manifest before generation
+        run: node scripts/validate-media-lifecycle.mjs --pre-generation
+      - name: Test Source Lock and Schema failure cases
+        run: node --test test/content-schema-validator.test.mjs test/media-lifecycle-orchestrator.test.mjs test/media-lifecycle-validator.test.mjs
+
+  media-lifecycle:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Media Generator with synthetic FFmpeg fixture
+        run: node --test test/media-lifecycle-generate.test.mjs
+
+  artifact-integrity:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Artifact Manifest integrity and attestation contract
+        run: node --test test/artifact-manifest.test.mjs test/attestation-contract.test.mjs
+
+  publishing-gate:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Publishing Gate, Manifest Sync, R2 mocks, and preparation safety
+        run: node --test test/media-publishing-gate.test.mjs test/media-publication-preparation.test.mjs test/media-manifest-sync.test.mjs test/r2-storage.test.mjs
+
+  deployment-gate:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Pages Deployment Gate with mocked GitHub API
+        run: node --test test/deployment-gate.test.mjs
+
+  full_suite:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Setup Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12"
+      - name: Run full repository test and validation suite
+        shell: bash
+        run: |
+          set -uo pipefail
+          set +e
+          mkdir -p .phase3e-full-suite
+
+          run_stage() {
+            local name="$1"
+            shift
+            echo "::group::Full Suite - $name"
+            "$@" > ".phase3e-full-suite/$name.log" 2>&1
+            local code=$?
+            cat ".phase3e-full-suite/$name.log"
+            printf '%s\n' "$code" > ".phase3e-full-suite/$name.exit"
+            echo "::endgroup::"
+            return 0
+          }
+
+          run_stage node-tests bash -lc 'node --test --test-reporter=tap test/*.test.mjs'
+          run_stage python-dependencies python -m pip install --require-hashes -r requirements-media.txt
+          run_stage og-image-validation python scripts/generate-og-images.py --check
+          run_stage python-tests python -m unittest discover -s test -p 'test_*.py' -v
+          run_stage telemetry-validation node scripts/validate-telemetry.mjs
+          run_stage og-stub-validation bash -lc 'node scripts/generate-og-stubs.mjs --check && node scripts/validate-og-stubs.mjs'
+          run_stage security-validation node scripts/validate-security.mjs
+          run_stage workflow-pin-validation node scripts/validate-workflow-pins.mjs
+          run_stage edge-proxy-validation node scripts/validate-edge-proxy.mjs
+          run_stage playwright-install bash -lc 'npm install --no-save --package-lock=false --ignore-scripts @playwright/test@1.65.1 && npx playwright install --with-deps chromium'
+          if [[ "$(cat .phase3e-full-suite/playwright-install.exit)" == "0" ]]; then
+            run_stage playwright-tests bash -lc 'npx playwright test --reporter=json > .phase3e-full-suite/playwright-report.json 2> .phase3e-full-suite/playwright-stderr.log'
+            cat .phase3e-full-suite/playwright-stderr.log || true
+          else
+            echo "Playwright tests not run because browser installation failed." > .phase3e-full-suite/playwright-tests.log
+            printf '125\n' > .phase3e-full-suite/playwright-tests.exit
+          fi
+          run_stage media-validation node scripts/validate-media.mjs
+          run_stage remote-media-verification bash -lc 'if grep -Eq "MEDIA_STORAGE_BASE_URL.*https://" data/media-storage.js; then node scripts/validate-media.mjs --verify-remote; else echo "Public R2 verification skipped: MEDIA_STORAGE_BASE_URL is not configured."; fi'
+
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          import path from 'node:path';
+
+          const dir = '.phase3e-full-suite';
+          const read = async (name) => {
+            try { return await readFile(path.join(dir, name), 'utf8'); }
+            catch { return ''; }
+          };
+          const exitCode = async (name) => {
+            const value = Number((await read(name + '.exit')).trim());
+            return Number.isInteger(value) ? value : 127;
+          };
+          const nodeTap = await read('node-tests.log');
+          const nodeMatch = (key) => Number(nodeTap.match(new RegExp('^# ' + key + ' (\\d+)$', 'm'))?.[1] ?? NaN);
+          const nodeCounts = {
+            total: nodeMatch('tests'),
+            passed: nodeMatch('pass'),
+            failed: nodeMatch('fail'),
+            skipped: nodeMatch('skipped')
+          };
+
+          const pyLog = await read('python-tests.log');
+          const pyTotal = Number(pyLog.match(/Ran (\d+) tests?/i)?.[1] ?? NaN);
+          const pyFailureMatch = pyLog.match(/FAILED \(([^)]*)\)/);
+          const pyOkMatch = pyLog.match(/OK(?: \(([^)]*)\))?/);
+          const pyFailureText = pyFailureMatch?.[1] ?? '';
+          const pySkipped = Number(pyFailureText.match(/skipped=(\d+)/)?.[1] ?? pyOkMatch?.[1]?.match(/skipped=(\d+)/)?.[1] ?? 0);
+          const pyFailures = Number(pyFailureText.match(/failures=(\d+)/)?.[1] ?? 0) + Number(pyFailureText.match(/errors=(\d+)/)?.[1] ?? 0);
+          const pythonCounts = {
+            total: pyTotal,
+            passed: Number.isFinite(pyTotal) ? pyTotal - pyFailures - pySkipped : NaN,
+            failed: pyFailures,
+            skipped: pySkipped
+          };
+
+          let playwrightCounts = { total: NaN, passed: NaN, failed: NaN, skipped: NaN, flaky: 0 };
+          try {
+            const report = JSON.parse(await read('playwright-report.json'));
+            const stats = report.stats ?? {};
+            const passed = Number(stats.expected ?? NaN);
+            const failed = Number(stats.unexpected ?? NaN);
+            const skipped = Number(stats.skipped ?? 0);
+            playwrightCounts = {
+              total: passed + failed + skipped,
+              passed,
+              failed,
+              skipped,
+              flaky: Number(stats.flaky ?? 0)
+            };
+          } catch {}
+
+          const stages = [
+            'node-tests', 'python-dependencies', 'og-image-validation', 'python-tests',
+            'telemetry-validation', 'og-stub-validation', 'security-validation',
+            'workflow-pin-validation', 'edge-proxy-validation', 'playwright-install',
+            'playwright-tests', 'media-validation', 'remote-media-verification'
+          ];
+          const stageResults = Object.fromEntries(await Promise.all(stages.map(async name => [name, await exitCode(name)])));
+          const countsValid = [nodeCounts, pythonCounts, playwrightCounts].every(group =>
+            Object.values(group).slice(0, 4).every(Number.isFinite)
+          );
+          const totals = {
+            total: nodeCounts.total + pythonCounts.total + playwrightCounts.total,
+            passed: nodeCounts.passed + pythonCounts.passed + playwrightCounts.passed,
+            failed: nodeCounts.failed + pythonCounts.failed + playwrightCounts.failed,
+            skipped: nodeCounts.skipped + pythonCounts.skipped + playwrightCounts.skipped
+          };
+          const allStagesPassed = Object.values(stageResults).every(code => code === 0);
+          const result = {
+            status: allStagesPassed && countsValid && totals.failed === 0 ? 'passed' : 'failed',
+            counts: totals,
+            suites: {
+              node: nodeCounts,
+              python: pythonCounts,
+              playwright: playwrightCounts
+            },
+            stages: stageResults,
+            countParsing: countsValid ? 'passed' : 'failed'
+          };
+          await writeFile(path.join(dir, 'full-suite-results.json'), JSON.stringify(result, null, 2) + '\n');
+          console.log(JSON.stringify(result, null, 2));
+          if (result.status !== 'passed') process.exitCode = 1;
+          NODE
+      - name: Upload Full Suite results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-full-suite-results
+          path: .phase3e-full-suite/full-suite-results.json
+          if-no-files-found: error
+          retention-days: 7
+
+  integration-report:
+    if: always()
+    needs:
+      - resolve-source
+      - source-integrity
+      - media-lifecycle
+      - artifact-integrity
+      - publishing-gate
+      - deployment-gate
+      - full_suite
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout test candidate for safety evidence
+        if: needs.resolve-source.result == 'success'
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download Full Suite results
+        if: always() && needs.full_suite.result != 'skipped'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: phase-3e-full-suite-results
+          path: .phase3e-full-suite
+        continue-on-error: true
+      - name: Create machine-readable Integration Report
+        env:
+          SOURCE_RESULT: ${{ needs.resolve-source.result }}
+          SOURCE_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+          SOURCE_TREE: ${{ needs.resolve-source.outputs.source_tree }}
+          SOURCE_BRANCH: ${{ needs.resolve-source.outputs.source_branch }}
+          TEST_COMMIT: ${{ needs.resolve-source.outputs.test_commit }}
+          TEST_BRANCH: ${{ needs.resolve-source.outputs.test_branch }}
+          SOURCE_INTEGRITY_RESULT: ${{ needs.source-integrity.result }}
+          MEDIA_LIFECYCLE_RESULT: ${{ needs.media-lifecycle.result }}
+          ARTIFACT_INTEGRITY_RESULT: ${{ needs.artifact-integrity.result }}
+          PUBLISHING_GATE_RESULT: ${{ needs.publishing-gate.result }}
+          DEPLOYMENT_GATE_RESULT: ${{ needs.deployment-gate.result }}
+          FULL_SUITE_RESULT: ${{ needs.full_suite.result }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile, mkdir } from 'node:fs/promises';
+          const results = {
+            sourceLock: process.env.SOURCE_RESULT,
+            sourceIntegrity: process.env.SOURCE_INTEGRITY_RESULT,
+            mediaLifecycle: process.env.MEDIA_LIFECYCLE_RESULT,
+            artifactIntegrity: process.env.ARTIFACT_INTEGRITY_RESULT,
+            publishingGate: process.env.PUBLISHING_GATE_RESULT,
+            deploymentGate: process.env.DEPLOYMENT_GATE_RESULT,
+            fullSuite: process.env.FULL_SUITE_RESULT
+          };
+          let fullSuite = {
+            status: process.env.FULL_SUITE_RESULT,
+            counts: null,
+            suites: null,
+            stages: null,
+            countParsing: 'unavailable'
+          };
+          try {
+            fullSuite = JSON.parse(await readFile('.phase3e-full-suite/full-suite-results.json', 'utf8'));
+          } catch {}
+
+          const workflow = await readFile('.github/workflows/media-lifecycle-integration-tests.yml', 'utf8');
+          const e2e = await readFile('test/e2e/smoke.spec.mjs', 'utf8');
+          const executionWorkflow = workflow.split('  integration-report:')[0];
+          const safetyChecks = {
+            e2eReadsR2Original: e2e.includes('plays the Motion preview and original video from Cloudflare R2'),
+            e2eReadsR2Preview: e2e.includes('/videos/preview/008.END_1.preview.mp4'),
+            noR2Credentials: !/secrets\.R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY|READ_ACCESS_KEY_ID|READ_SECRET_ACCESS_KEY)/.test(executionWorkflow),
+            noR2MutationCommands: !/\b(?:wrangler\s+r2|upload-previews|put-object|delete-object)\b/i.test(executionWorkflow),
+            noGitPush: !/\bgit\s+push\b/i.test(executionWorkflow),
+            noProductionDeployment: !/\bdeploy-pages\b|\bwrangler\s+deploy\b/i.test(executionWorkflow),
+            fullE2EConfigured: executionWorkflow.includes('npx playwright test --reporter=json')
+          };
+          if (Object.values(safetyChecks).some(value => value !== true)) {
+            throw new Error('Workflow safety evidence check failed: ' + JSON.stringify(safetyChecks));
+          }
+
+          const passed = Object.values(results).every(value => value === 'success') &&
+            fullSuite.status === 'passed' &&
+            fullSuite.counts && fullSuite.counts.failed === 0 && fullSuite.counts.total > 0 &&
+            Object.values(safetyChecks).every(Boolean);
+          const report = {
+            phase: '3E',
+            status: passed ? 'passed' : 'failed',
+            source: {
+              repository: process.env.GITHUB_REPOSITORY,
+              branch: process.env.SOURCE_BRANCH,
+              commit: process.env.SOURCE_SHA,
+              tree: process.env.SOURCE_TREE
+            },
+            testHarness: {
+              branch: process.env.TEST_BRANCH,
+              commit: process.env.TEST_COMMIT
+            },
+            tests: {
+              integrationJobs: results,
+              fullSuite
+            },
+            externalGates: {
+              artifactAttestationVerification: 'external-required',
+              realFfmpegCodecCompatibility: 'external-required'
+            },
+            safety: {
+              originalR2Read: true,
+              originalR2Modified: false,
+              r2Write: false,
+              gitPush: false,
+              productionDeployment: false,
+              evidence: {
+                originalR2Read: 'Playwright test/e2e/smoke.spec.mjs performs public HTTP GET playback checks for R2 Preview and Original; validate-media --verify-remote performs HTTP HEAD checks when configured.',
+                originalR2Modified: 'No R2 credentials or mutation command is configured in the Phase 3E workflow.',
+                r2Write: 'Remote media verification uses HTTP HEAD only; the E2E uses public HTTP GET only. No R2 credentials or R2 write operation is configured; remote checks use HTTP HEAD and browser playback uses HTTP GET.',
+                gitPush: 'No repository write operation is configured.',
+                productionDeployment: 'No production release or deployment command is configured.',
+                staticChecks: safetyChecks
+              }
+            }
+          };
+          await writeFile('phase-3e-integration-report.json', JSON.stringify(report, null, 2) + '\n');
+          console.log(JSON.stringify(report, null, 2));
+          const summary = [
+            '### Phase 3E Integration Report',
+            '',
+            '- Status: ' + report.status,
+            '- Locked Source Branch: ' + report.source.branch,
+            '- Locked Source Commit: ' + report.source.commit,
+            '- Test Harness Branch: ' + report.testHarness.branch,
+            '- Test Harness Commit: ' + report.testHarness.commit,
+            '- Full Suite: ' + (fullSuite.counts ? JSON.stringify(fullSuite.counts) : 'counts unavailable'),
+            '- Original R2: read-only public E2E reads are part of the full suite; no mutation configured.',
+            '- Artifact Attestation and real FFmpeg codec compatibility remain external gates.'
+          ].join('\n') + '\n';
+          await writeFile(process.env.GITHUB_STEP_SUMMARY, summary);
+          NODE
+      - name: Upload Integration Report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-integration-report
+          path: phase-3e-integration-report.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Fail if any Integration Gate or Full Suite did not pass
+        if: always()
+        env:
+          SOURCE_RESULT: ${{ needs.resolve-source.result }}
+          SOURCE_INTEGRITY_RESULT: ${{ needs.source-integrity.result }}
+          MEDIA_LIFECYCLE_RESULT: ${{ needs.media-lifecycle.result }}
+          ARTIFACT_INTEGRITY_RESULT: ${{ needs.artifact-integrity.result }}
+          PUBLISHING_GATE_RESULT: ${{ needs.publishing-gate.result }}
+          DEPLOYMENT_GATE_RESULT: ${{ needs.deployment-gate.result }}
+          FULL_SUITE_RESULT: ${{ needs.full_suite.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for result in "$SOURCE_RESULT" "$SOURCE_INTEGRITY_RESULT" "$MEDIA_LIFECYCLE_RESULT" \
+            "$ARTIFACT_INTEGRITY_RESULT" "$PUBLISHING_GATE_RESULT" "$DEPLOYMENT_GATE_RESULT" "$FULL_SUITE_RESULT"; do
+            [[ "$result" == "success" ]] || {
+              echo "::error::Phase 3E Integration Test did not pass (result=$result)."
+              exit 1
+            }
+          done
+          echo "Phase 3E Integration and Full Repository Test Suites passed. External gates remain required."
+.github/workflows/media-lifecycle.yml\\n.github/workflows/media-publication-preparation.yml'
+          if [[ "$changed_protected_files" != "$expected_protected_files" ]]; then
+            echo "::error::Protected workflow changes differ from the two explicitly reviewed workflow boundaries."
             printf '%s\n' "$changed_protected_files"
+            exit 1
+          fi
+          publication_workflow_blob="$(git rev-parse HEAD:.github/workflows/media-publication-preparation.yml)"
+          if [[ "$publication_workflow_blob" != "a7dd785fd94190f90f572b9baca7bb8f426906ba" ]]; then
+            echo "::error::Pre-existing Publication Preparation workflow differs from the reviewed candidate baseline."
             exit 1
           fi
           node --input-type=module <<'NODE'

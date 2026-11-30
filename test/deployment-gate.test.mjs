@@ -62,11 +62,11 @@ test("Deployment Gate passes only when Pages API reports workflow", async () => 
 test("Deployment Gate rejects branch-based Pages configuration", async () => {
   const result = await runGate("legacy");
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /not configured for workflow-based deployments/);
+  assert.match(result.stdout, /not configured for workflow-based deployments/);
 });
 
 test("Deployment Gate fails closed when Pages API is unavailable", async () => {
   const result = await runGate("workflow", true);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Unable to read GitHub Pages build_type/);
+  assert.match(result.stdout, /Unable to read GitHub Pages build_type/);
 });

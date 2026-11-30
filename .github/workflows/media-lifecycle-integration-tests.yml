@@ -99,7 +99,7 @@ jobs:
                 - 'scripts/media-publication-preparation.mjs'
                 - '.github/workflows/media-publication-preparation.yml'
           \`;
-          const expected = locked.replace('on:\\n  pull_request:', trigger + '  pull_request:');
+          const expected = locked.replace('on:\n  pull_request:', trigger + '  pull_request:');
           if (expected === locked || actual !== expected) {
             throw new Error('Orchestrator workflow differs beyond the exact candidate push-trigger addition.');
           }

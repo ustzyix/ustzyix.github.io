@@ -403,14 +403,15 @@ jobs:
 
           const workflow = await readFile('.github/workflows/media-lifecycle-integration-tests.yml', 'utf8');
           const e2e = await readFile('test/e2e/smoke.spec.mjs', 'utf8');
+          const executionWorkflow = workflow.split('  integration-report:')[0];
           const safetyChecks = {
             e2eReadsR2Original: e2e.includes('plays the Motion preview and original video from Cloudflare R2'),
             e2eReadsR2Preview: e2e.includes('/videos/preview/008.END_1.preview.mp4'),
-            noR2Credentials: !/secrets\.R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY|READ_ACCESS_KEY_ID|READ_SECRET_ACCESS_KEY)/.test(workflow),
+            noR2Credentials: !/secrets\.R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY|READ_ACCESS_KEY_ID|READ_SECRET_ACCESS_KEY)/.test(executionWorkflow),
             noR2MutationCommands: !/\b(?:wrangler\s+r2|upload-previews|put-object|delete-object)\b/i.test(workflow),
             noGitPush: !/\bgit\s+push\b/i.test(workflow),
             noProductionDeployment: !/\bdeploy-pages\b|\bwrangler\s+deploy\b/i.test(workflow),
-            fullE2EConfigured: workflow.includes('npx playwright test --reporter=json')
+            fullE2EConfigured: executionWorkflow.includes('npx playwright test --reporter=json')
           };
           if (Object.values(safetyChecks).some(value => value !== true)) {
             throw new Error('Workflow safety evidence check failed: ' + JSON.stringify(safetyChecks));

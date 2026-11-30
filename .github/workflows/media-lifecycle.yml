@@ -1,6 +1,23 @@
 name: Media Lifecycle Orchestrator
 
 on:
+  # Candidate-branch merge test: run the real Orchestrator only after a commit
+  # lands on the protected Phase 3D candidate branch. Test-only pushes do not
+  # match these paths, so the integration harness cannot trigger media work.
+  push:
+    branches:
+      - phase-3d/publication-preparation
+    paths:
+      - 'data/projects.json'
+      - 'data/videos-*.json'
+      - 'data/thumbs.js'
+      - 'data/media-storage.js'
+      - 'videos/**'
+      - '.github/workflows/media-lifecycle.yml'
+      - 'scripts/media-publishing-gate.mjs'
+      - 'scripts/media-lifecycle-generate.mjs'
+      - 'scripts/media-publication-preparation.mjs'
+      - '.github/workflows/media-publication-preparation.yml'
   pull_request:
     types: [opened, synchronize, reopened]
     branches:

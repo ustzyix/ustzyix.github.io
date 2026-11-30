@@ -1,0 +1,86 @@
+name: Phase 3E Scenario 7 - Missing Poster Git Publishing Gate
+
+on:
+  push:
+    branches:
+      - phase-3e/scenario-7-missing-poster
+    paths:
+      - '.github/workflows/phase-3e-scenario-7-missing-poster.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-3e-scenario-7-missing-poster-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  missing-poster-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Execute isolated Missing Poster Git Publishing Gate test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p phase3e-scenario7-evidence
+          set +e
+          node --test --test-name-pattern='Phase 3E scenario 7' test/phase-3e-evidence-scenarios.test.mjs 2>&1 | tee phase3e-scenario7-evidence/missing-poster-gate.log
+          test_exit=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$test_exit" > phase3e-scenario7-evidence/test.exit
+          if [[ "$test_exit" -ne 0 ]]; then
+            echo "::error::Missing Poster Git Publishing Gate did not reject the missing Poster as expected."
+            exit "$test_exit"
+          fi
+
+      - name: Record Missing Poster evidence
+        if: always()
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          let testExit = 'not-recorded';
+          try { testExit = (await readFile('phase3e-scenario7-evidence/test.exit', 'utf8')).trim(); } catch {}
+          const report = {
+            scenario: 7,
+            name: 'Missing Git Poster blocks Git Publishing Gate',
+            run_id: process.env.RUN_ID,
+            run_attempt: Number(process.env.RUN_ATTEMPT),
+            head_sha: process.env.HEAD_SHA,
+            test_exit_code: testExit,
+            expected_behavior: 'verifyGitPosters rejects absent videos/posters/missing.webp and reports exact missing path',
+            fixture: 'temporary isolated filesystem; actual repository Poster files are untouched',
+            r2_access: false,
+            r2_write: false,
+            production_deployment: false,
+            original_objects_mutated: false
+          };
+          await writeFile('phase3e-scenario7-evidence/attempt-evidence.json', JSON.stringify(report, null, 2) + '\n');
+          console.log(JSON.stringify(report, null, 2));
+          NODE
+
+      - name: Upload Scenario 7 evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-scenario-7-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: phase3e-scenario7-evidence/
+          if-no-files-found: error
+          retention-days: 14

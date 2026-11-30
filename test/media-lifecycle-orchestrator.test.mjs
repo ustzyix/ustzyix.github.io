@@ -62,6 +62,9 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
   const pushSection = source.split("  push:")[1]?.split("  pull_request:")[0] || "";
   assert.ok(pushSection.includes("'data/projects.json'"));
   assert.ok(!pushSection.includes("'test/**'"), "test-only commits must not launch media generation");
+  const integration = await readFile(new URL("../.github/workflows/media-lifecycle-integration-tests.yml", import.meta.url), "utf8");
+  assert.ok(integration.includes("Only the Orchestrator trigger workflow may differ from the locked application source."));
+  assert.ok(integration.includes("exact candidate push-trigger addition"));
   assert.ok(!source.includes("upload-all"));
   assert.ok(!source.includes("git push"));
   assert.ok(!source.includes("wrangler deploy"));

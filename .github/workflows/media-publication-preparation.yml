@@ -132,18 +132,63 @@ jobs:
         run: node scripts/media-publication-preparation.mjs upload-previews .media-lifecycle-bundle
 
       - name: Dispatch read-only Publishing Gate for updated candidate
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_SHA: ${{ steps.poster.outputs.candidate_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          dispatch_output="$(gh workflow run media-lifecycle.yml \
+          dispatch_started_at="$(date -u +%s)"
+          gh workflow run media-lifecycle.yml \
             --ref "$GITHUB_REF_NAME" \
             -f force_rebuild=false \
-            -f verify_published_assets=true)"
-          printf '%s\n' "$dispatch_output"
-          gate_run="$(grep -oE 'https://github\.com/[^[:space:]]+/actions/runs/[0-9]+' <<< "$dispatch_output" | tail -n 1 | grep -oE '[0-9]+
+            -f verify_published_assets=true
+
+          gate_run=""
+          for attempt in $(seq 1 30); do
+            runs_json="$(gh run list --workflow media-lifecycle.yml \
+              --branch "$GITHUB_REF_NAME" \
+              --event workflow_dispatch \
+              --limit 20 \
+              --json databaseId,headSha,createdAt)"
+            gate_run="$(jq -r --arg sha "$CANDIDATE_SHA" \
+              --argjson started "$dispatch_started_at" \
+              '[.[] | select(.headSha == $sha) |
+                select((.createdAt | fromdateiso8601) >= $started) |
+                .databaseId][0] // empty' <<< "$runs_json")"
+            [[ -n "$gate_run" ]] && break
+            sleep 5
+          done
+
+          [[ "$gate_run" =~ ^[0-9]+$ ]] || {
+            echo "::error::Could not identify the newly dispatched Publishing Gate run for candidate SHA $CANDIDATE_SHA."
+            exit 1
+          }
+
+          gate_json="$(gh run view "$gate_run" --repo "$GITHUB_REPOSITORY" \
+            --json workflowName,headBranch,headSha,event)"
+          [[ "$(jq -r '.workflowName' <<< "$gate_json")" == "Media Lifecycle Orchestrator" ]] || {
+            echo "::error::Dispatched run is not Media Lifecycle Orchestrator."
+            exit 1
+          }
+          [[ "$(jq -r '.headBranch' <<< "$gate_json")" == "$GITHUB_REF_NAME" ]] || {
+            echo "::error::Dispatched Publishing Gate branch mismatch."
+            exit 1
+          }
+          [[ "$(jq -r '.headSha' <<< "$gate_json")" == "$CANDIDATE_SHA" ]] || {
+            echo "::error::Dispatched Publishing Gate SHA does not match the prepared candidate."
+            exit 1
+          }
+          [[ "$(jq -r '.event' <<< "$gate_json")" == "workflow_dispatch" ]] || {
+            echo "::error::Dispatched run was not triggered by workflow_dispatch."
+            exit 1
+          }
+
+          echo "gate_run_id=$gate_run" >> "$GITHUB_OUTPUT"
+          echo "Watching exact dispatched Publishing Gate run: $gate_run ($CANDIDATE_SHA)"
+          gh run watch "$gate_run" --repo "$GITHUB_REPOSITORY" --exit-status
+
       - name: Report preparation boundary
         if: always()
         run: |

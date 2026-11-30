@@ -35,12 +35,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p .phase3e-scenario4
+          mkdir -p phase3e-scenario4-evidence
           set +e
-          node --test --test-name-pattern='Phase 3E scenario 4' test/phase-3e-evidence-scenarios.test.mjs 2>&1 | tee .phase3e-scenario4/generator-retry.log
+          node --test --test-name-pattern='Phase 3E scenario 4' test/phase-3e-evidence-scenarios.test.mjs 2>&1 | tee phase3e-scenario4-evidence/generator-retry.log
           test_exit=${PIPESTATUS[0]}
           set -e
-          printf '%s\n' "$test_exit" > .phase3e-scenario4/generator-retry.exit
+          printf '%s\n' "$test_exit" > phase3e-scenario4-evidence/generator-retry.exit
           if [[ "$test_exit" -ne 0 ]]; then
             echo "::error::Generator failure-and-retry test did not pass."
             exit "$test_exit"
@@ -57,7 +57,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFile, writeFile } from 'node:fs/promises';
           let testExit = 'not-recorded';
-          try { testExit = (await readFile('.phase3e-scenario4/generator-retry.exit', 'utf8')).trim(); } catch {}
+          try { testExit = (await readFile('phase3e-scenario4-evidence/generator-retry.exit', 'utf8')).trim(); } catch {}
           const attempt = Number(process.env.RUN_ATTEMPT);
           const report = {
             scenario: 4,
@@ -72,7 +72,7 @@ jobs:
             production_deployment: false,
             original_objects_mutated: false
           };
-          await writeFile('.phase3e-scenario4/attempt-evidence.json', JSON.stringify(report, null, 2) + '\n');
+          await writeFile('phase3e-scenario4-evidence/attempt-evidence.json', JSON.stringify(report, null, 2) + '\n');
           console.log(JSON.stringify(report, null, 2));
           NODE
 
@@ -81,7 +81,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: phase-3e-scenario-4-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: .phase3e-scenario4/
+          path: phase3e-scenario4-evidence/
           if-no-files-found: error
           retention-days: 14
 

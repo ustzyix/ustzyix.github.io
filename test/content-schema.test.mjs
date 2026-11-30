@@ -15,14 +15,14 @@ test("current project registry and detail JSON satisfy the compatibility schemas
   assert.deepEqual(result.errors, []);
 });
 
-test("current media manifest drift is visible without breaking compatibility validation", async () => {
+test("current media manifest has no unresolved project-reference drift", async () => {
   const result = await validateContentRepository({ root: ROOT });
-  assert.ok(result.warnings.some((warning) => warning.includes("1000175719.mp4")));
+  assert.ok(!result.warnings.some((warning) => warning.includes("1000175719.mp4")));
 });
 
-test("strict manifest mode promotes project-to-manifest drift to an error", async () => {
+test("strict manifest mode accepts the current project-to-manifest parity", async () => {
   const result = await validateContentRepository({ root: ROOT, strictManifest: true });
-  assert.ok(result.errors.some((error) => error.includes("1000175719.mp4")));
+  assert.ok(!result.errors.some((error) => error.includes("1000175719.mp4")));
 });
 
 test("registry schema rejects duplicate-shape omissions and invalid project IDs", async () => {

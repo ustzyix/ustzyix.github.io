@@ -145,6 +145,7 @@ test("scheduled Worker invokes retention through waitUntil", async () => {
   let scheduledTask;
   let query;
   let values;
+  const before = new Date();
   worker.scheduled({ cron: "23 3 * * *" }, {
     TELEMETRY_DB: {
       prepare(sql) {
@@ -163,6 +164,10 @@ test("scheduled Worker invokes retention through waitUntil", async () => {
 
   assert.ok(scheduledTask instanceof Promise);
   await scheduledTask;
+  const after = new Date();
+  const expectedCutoffs = [before, after].map((timestamp) =>
+    new Date(timestamp.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  );
   assert.equal(query, "DELETE FROM telemetry_daily WHERE day < ?");
-  assert.deepEqual(values, ["2026-08-31"]);
+  assert.ok(expectedCutoffs.includes(values[0]), `expected a 90-day UTC cutoff, received ${values[0]}`);
 });

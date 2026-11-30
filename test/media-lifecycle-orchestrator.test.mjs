@@ -156,3 +156,12 @@ test("Media Plan requires and binds read-only R2 integrity evidence when enabled
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Candidate push trigger is limited to media-relevant Candidate Branch commits", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/media-lifecycle.yml", import.meta.url), "utf8");
+  const push = workflow.split("  push:")[1]?.split("  pull_request:")[0] || "";
+  assert.ok(push.includes("phase-3d/publication-preparation"));
+  assert.ok(push.includes("'.github/workflows/media-lifecycle.yml'"));
+  assert.ok(!push.includes("'test/**'"));
+  assert.ok(!push.includes("main"));
+});

@@ -11,7 +11,7 @@ test("Phase 3E Source Lock pins the immutable application commit", () => {
 });
 
 test("Source Lock permits only the reviewed Orchestrator and Publication Preparation workflow deltas", () => {
-  assert.match(integration, /Protected workflow changes differ from the two explicitly reviewed workflow boundaries/);
+  assert.match(integration, /Protected source changes differ from the three explicitly reviewed file boundaries/);
   assert.match(integration, /a7dd785fd94190f90f572b9baca7bb8f426906ba/);
   assert.match(integration, /exact candidate push-trigger addition/);
   assert.match(orchestrator, /push:\n    branches:\n      - phase-3d\/publication-preparation/);

@@ -146,7 +146,7 @@ test("Phase 3E scenario 3: reused delivery identity with a different payload is 
   };
 
   const first = await handleGithubWebhook(await signedRequest(makePayload()), env, fetcher);
-  const alteredPayload = makePayload({ action: "synchronize" });
+  const alteredPayload = makePayload({ pull_request: { base: { ref: "phase-3d/publication-preparation" }, head: { ref: "phase-3e/duplicate-event-delivery-fixture" }, number: 999 } });
   const conflict = await handleGithubWebhook(await signedRequest(alteredPayload), env, fetcher);
 
   assert.equal(first.status, 202);

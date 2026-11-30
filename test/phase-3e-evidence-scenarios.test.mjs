@@ -35,7 +35,7 @@ async function makeGeneratorFixture(failFirst = false) {
     "#!/usr/bin/env node",
     'const fs = require("node:fs");',
     'const args = process.argv.slice(2);',
-    'fs.appendFileSync(process.env.FFMPEG_TEST_LOG, JSON.stringify(args) + "\\n");',
+    'fs.appendFileSync(process.env.FFMPEG_TEST_LOG, JSON.stringify(args) + "\n");',
     failure,
     'const output = args[args.length - 1];',
     'if (output !== "-") fs.writeFileSync(output, Buffer.from("fixture-output:" + output));'

@@ -40,7 +40,7 @@ This is a test-phase completion report, not a Production release approval. The e
 
 ### Scenario 3 — Duplicate Event
 
-- Worker ingress: `phase-3e/event-ingress-guard` implementation branch is `phase-3e/event-idempotency-guard`.
+- Worker ingress implementation branch: `phase-3e/event-idempotency-guard`.
 - Dedicated D1 table uses the webhook Hook ID + Delivery ID as its delivery identity.
 - Same accepted GitHub delivery was manually redelivered.
 - Duplicate was suppressed by the Worker/D1 claim; no second Orchestrator dispatch was observed.

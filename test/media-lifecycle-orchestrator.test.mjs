@@ -63,7 +63,7 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
   assert.ok(pushSection.includes("'data/projects.json'"));
   assert.ok(!pushSection.includes("'test/**'"), "test-only commits must not launch media generation");
   const integration = await readFile(new URL("../.github/workflows/media-lifecycle-integration-tests.yml", import.meta.url), "utf8");
-  assert.ok(integration.includes("Protected workflow changes differ from the two explicitly reviewed workflow boundaries."));
+  assert.ok(integration.includes("Protected source changes differ from the three explicitly reviewed file boundaries."));
   assert.ok(integration.includes("exact candidate push-trigger addition"));
   assert.ok(integration.includes("a7dd785fd94190f90f572b9baca7bb8f426906ba"), "Publication Preparation workflow must remain at the reviewed candidate baseline");
   assert.ok(!source.includes("upload-all"));

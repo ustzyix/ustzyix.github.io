@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+test.use({ trace: "off" });
+
 test("Phase 3E scenario 8: missing Gallery Preview never requests the Original", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
 

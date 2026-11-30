@@ -94,6 +94,18 @@ test("Source Lock verifies commit, tree, registry, Manifest, and each Gallery de
     assert.deepEqual(valid.errors, []);
     const validPullRequestLock = await validateSourceLock({ root, env: { GITHUB_SHA: "f".repeat(40), SOURCE_COMMIT: commit } });
     assert.deepEqual(validPullRequestLock.errors, [], "explicit Source Commit must take precedence over PR merge SHA");
+    const lockedPlan = JSON.parse(await readFile(path.join(root, "media-plan.json"), "utf8"));
+    lockedPlan.source.commit = "f".repeat(40);
+    await writeFile(path.join(root, "media-plan.json"), JSON.stringify(lockedPlan));
+    const invalidCommit = await validateSourceLock({ root, env: { SOURCE_COMMIT: commit } });
+    assert.ok(invalidCommit.errors.some(value => value.includes("source.commit differs from checked-out HEAD")));
+    lockedPlan.source.commit = commit;
+    lockedPlan.source.tree = "e".repeat(40);
+    await writeFile(path.join(root, "media-plan.json"), JSON.stringify(lockedPlan));
+    const invalidTree = await validateSourceLock({ root, env: { SOURCE_COMMIT: commit } });
+    assert.ok(invalidTree.errors.some(value => value.includes("source.tree differs from checked-out tree")));
+    lockedPlan.source.tree = tree;
+    await writeFile(path.join(root, "media-plan.json"), JSON.stringify(lockedPlan));
     await writeFile(path.join(root, "data/videos-01.json"), JSON.stringify({ folder: "videos", photos: [{ file: "changed.mp4" }] }));
     const invalid = await validateSourceLock({ root, env: { GITHUB_SHA: commit } });
     assert.ok(invalid.errors.some(value => value.includes("videos-01.json SHA-256 mismatch")));

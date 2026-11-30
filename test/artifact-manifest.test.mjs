@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createManifest, verifyManifest } from "../scripts/artifact-manifest.mjs";
@@ -53,5 +53,13 @@ test("artifact manifest rejects a tampered manifest path", async () => {
     manifest.files[0].path = "../outside";
     await writeFile(path.join(cwd, "manifest.json"), JSON.stringify(manifest));
     await assert.rejects(verifyManifest("manifest.json", ["output"], cwd), /integrity check failed/);
+  });
+});
+
+test("artifact manifest rejects symbolic links", async () => {
+  await withWorkspace(async (cwd) => {
+    await writeFile(path.join(cwd, "outside.bin"), "outside");
+    await symlink(path.join(cwd, "outside.bin"), path.join(cwd, "output", "link.bin"));
+    await assert.rejects(createManifest("manifest.json", ["output"], cwd), /Symbolic links are not allowed/);
   });
 });

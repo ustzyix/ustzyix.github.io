@@ -264,7 +264,7 @@ test("Runtime gate rejects a preview reference that resolves to the Original", a
 
 test("Publishing Gate workflow has no publish, upload, or deployment job", async () => {
   const workflow = await readFile(new URL("../.github/workflows/media-lifecycle.yml", import.meta.url), "utf8");
-  for (const fragment of ["verify-r2:", "verify-git:", "validate-runtime:", "deployment-gate:", "PAGES_DEPLOYMENT_MODE"]) {
+  for (const fragment of ["verify-r2:", "verify-git:", "validate-runtime:", "deployment-gate:", "gh api \"repos/$GITHUB_REPOSITORY/pages\" --jq '.build_type'", "PAGES_BUILD_TYPE", '"workflow"', "refusing to pass the Deployment Gate"]) {
     assert.ok(workflow.includes(fragment), "workflow missing " + fragment);
   }
   assert.ok(!workflow.includes("deploy-pages"));

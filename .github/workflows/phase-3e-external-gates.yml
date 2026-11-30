@@ -1,0 +1,348 @@
+name: Phase 3E Read-only External Gates
+
+on:
+  push:
+    branches:
+      - phase-3e/integration-test-coverage
+    paths:
+      - '.github/workflows/phase-3e-external-gates.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-3e-external-gates-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LOCKED_SOURCE_SHA: b0185ed70ab459e9a468998ae61a514f34de83d9
+  LOCKED_SOURCE_TREE: c829ed45e243df7299288e5aebc04b17ddbcdbc9
+  ATTESTATION_RUN_ID: '46293830685'
+  ATTESTED_MANIFEST_SHA256: c2c3b8d65dc3da15bffdc486a11ed5931420b9cd5b3b9d063dcd3a6abfe337b4
+
+jobs:
+  attestation-verification:
+    name: Verify GitHub Artifact Attestation
+    if: github.ref == 'refs/heads/phase-3e/integration-test-coverage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+    steps:
+      - name: Download the previously attested source-locked artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: media-lifecycle-bundle
+          run-id: ${{ env.ATTESTATION_RUN_ID }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: attestation-input
+
+      - name: Verify downloaded subject digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          subject="attestation-input/.ci-media-lifecycle-manifest.json"
+          test -s "$subject"
+          actual="$(sha256sum "$subject" | cut -d ' ' -f 1)"
+          echo "Downloaded manifest SHA-256: $actual"
+          test "$actual" = "$ATTESTED_MANIFEST_SHA256"
+
+      - name: Install and validate patched GitHub CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gh
+          gh version
+          version="$(gh version | awk 'NR == 1 { print $3 }')"
+          if ! dpkg --compare-versions "$version" ge "2.102.0"; then
+            echo "::error::GitHub CLI >= 2.102.0 is required for exact signer-workflow identity matching."
+            exit 1
+          fi
+
+      - name: Cryptographically verify signer, source lock, and provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh attestation verify \
+            attestation-input/.ci-media-lifecycle-manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/media-lifecycle.yml" \
+            --source-ref "refs/heads/phase-3d/publication-preparation" \
+            --source-digest "$LOCKED_SOURCE_SHA" \
+            --predicate-type "https://slsa.dev/provenance/v1" \
+            --deny-self-hosted-runners \
+            --format json > attestation-verification.json
+
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+          const expected = process.env.ATTESTED_MANIFEST_SHA256;
+          const records = JSON.parse(await readFile('attestation-verification.json', 'utf8'));
+          const entries = Array.isArray(records) ? records : [records];
+          const valid = entries.some(entry => {
+            const result = entry?.verificationResult;
+            const subjects = result?.statement?.subject ?? [];
+            const subjectMatched = subjects.some(subject => subject?.digest?.sha256 === expected);
+            const certificate = result?.signature?.certificate;
+            const timestamps = result?.verifiedTimestamps ?? [];
+            return subjectMatched && certificate && timestamps.length > 0;
+          });
+          if (!valid) {
+            throw new Error('Verified attestation output did not contain the expected subject digest, signing certificate, and verified transparency timestamp.');
+          }
+          console.log('Attestation cryptographic verification evidence validated.');
+          NODE
+
+      - name: Write Attestation Verification report
+        if: always()
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          let verification = null;
+          try { verification = JSON.parse(await readFile('attestation-verification.json', 'utf8')); } catch {}
+          const report = {
+            gate: 'artifact-attestation-verification',
+            sourceCommit: process.env.LOCKED_SOURCE_SHA,
+            sourceTree: process.env.LOCKED_SOURCE_TREE,
+            attestationRunId: Number(process.env.ATTESTATION_RUN_ID),
+            subjectSha256: process.env.ATTESTED_MANIFEST_SHA256,
+            signerWorkflow: process.env.GITHUB_REPOSITORY + '/.github/workflows/media-lifecycle.yml',
+            verification: verification ? 'cryptographically-verified' : 'failed-or-unavailable',
+            result: verification
+          };
+          await writeFile('attestation-gate-report.json', JSON.stringify(report, null, 2) + '\n');
+          NODE
+
+      - name: Upload Attestation Verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-attestation-verification
+          path: |
+            attestation-gate-report.json
+            attestation-verification.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  real-ffmpeg-regeneration:
+    name: Regenerate and Decode with Real FFmpeg
+    if: github.ref == 'refs/heads/phase-3e/integration-test-coverage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout immutable Source Lock
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.LOCKED_SOURCE_SHA }}
+          persist-credentials: false
+
+      - name: Verify exact Source Commit and Tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual_commit="$(git rev-parse HEAD)"
+          actual_tree="$(git rev-parse 'HEAD^{tree}')"
+          test "$actual_commit" = "$LOCKED_SOURCE_SHA"
+          test "$actual_tree" = "$LOCKED_SOURCE_TREE"
+          {
+            echo "### Locked Source"
+            echo "- Commit: $actual_commit"
+            echo "- Tree: $actual_tree"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install read-only transfer and media tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v aws
+          aws --version
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Restore Original media from R2 using read-only credentials
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+        run: node scripts/r2-storage.mjs download-videos --allow-missing-sha256
+
+      - name: Create and validate the locked media plan
+        env:
+          SOURCE_COMMIT: ${{ env.LOCKED_SOURCE_SHA }}
+          SOURCE_TREE: ${{ env.LOCKED_SOURCE_TREE }}
+          REQUIRE_MEDIA_SOURCE_LOCK: '1'
+          REQUIRE_R2_SOURCE_INTEGRITY: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/media-plan.mjs
+          node scripts/validate-media-lifecycle.mjs --pre-generation
+
+      - name: Force uncached real FFmpeg regeneration
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .media-cache
+          test ! -e .media-cache
+          node scripts/media-lifecycle-generate.mjs
+
+      - name: Decode and inspect every regenerated Preview and Poster
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile, stat } from 'node:fs/promises';
+          import path from 'node:path';
+          import { spawnSync } from 'node:child_process';
+
+          const plan = JSON.parse(await readFile('media-plan.json', 'utf8'));
+          const manifestPath = '.media-lifecycle-bundle/preview-manifest.json';
+          const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+          if (plan.source.commit !== process.env.LOCKED_SOURCE_SHA ||
+              plan.source.tree !== process.env.LOCKED_SOURCE_TREE ||
+              manifest.sourceCommit !== process.env.LOCKED_SOURCE_SHA) {
+            throw new Error('Generated media provenance does not match the locked source.');
+          }
+          if (manifest.items.length !== plan.items.length || manifest.items.length === 0) {
+            throw new Error('Generated media item count does not match the locked plan.');
+          }
+
+          const run = (command, args) => {
+            const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+            if (result.error || result.status !== 0) {
+              throw new Error(command + ' failed: ' + (result.stderr || result.error?.message || result.status));
+            }
+            return result.stdout;
+          };
+          const inspect = (file) => JSON.parse(run('ffprobe', [
+            '-v', 'error', '-select_streams', 'v:0',
+            '-show_entries', 'stream=codec_type,codec_name,width,height,pix_fmt',
+            '-show_entries', 'format=duration', '-of', 'json', file
+          ]));
+
+          const reports = [];
+          for (const item of manifest.items) {
+            if (item.reused !== false) throw new Error('Output was reused instead of regenerated: ' + item.id);
+            const source = plan.items.find(candidate => candidate.id === item.id);
+            if (!source || source.originalSha256 !== item.originalSha256 ||
+                source.idempotencyKey !== item.idempotencyKey) {
+              throw new Error('Per-item source lock mismatch: ' + item.id);
+            }
+
+            const preview = path.join('.media-lifecycle-bundle/previews', path.basename(item.previewKey));
+            const poster = path.join('.media-lifecycle-bundle/posters', path.basename(item.posterPath));
+            for (const file of [preview, poster]) {
+              if ((await stat(file)).size < 1) throw new Error('Generated output is empty: ' + file);
+              run('ffmpeg', ['-hide_banner', '-v', 'error', '-i', file, '-f', 'null', '-']);
+            }
+
+            const previewInfo = inspect(preview);
+            const previewStream = previewInfo.streams?.[0];
+            if (previewStream?.codec_type !== 'video' || previewStream.codec_name !== 'h264' ||
+                previewStream.pix_fmt !== 'yuv420p' || !(previewStream.width > 0) ||
+                !(previewStream.height > 0) || !(Number(previewInfo.format?.duration) > 0)) {
+              throw new Error('Preview codec/format/duration validation failed: ' + item.id);
+            }
+
+            const posterInfo = inspect(poster);
+            const posterStream = posterInfo.streams?.[0];
+            if (posterStream?.codec_type !== 'video' || posterStream.codec_name !== 'webp' ||
+                !(posterStream.width > 0) || !(posterStream.height > 0)) {
+              throw new Error('Poster WebP metadata validation failed: ' + item.id);
+            }
+            reports.push({
+              id: item.id,
+              originalSha256: item.originalSha256,
+              preview: { file: preview, sha256: item.previewSha256, ...previewStream, duration: previewInfo.format.duration },
+              poster: { file: poster, sha256: item.posterSha256, ...posterStream },
+              reused: item.reused,
+              decode: 'passed'
+            });
+          }
+
+          const ffmpegVersion = run('ffmpeg', ['-version']).split('\n')[0];
+          const ffprobeVersion = run('ffprobe', ['-version']).split('\n')[0];
+          const report = {
+            status: 'passed',
+            sourceCommit: process.env.LOCKED_SOURCE_SHA,
+            sourceTree: process.env.LOCKED_SOURCE_TREE,
+            ffmpegVersion,
+            ffprobeVersion,
+            forceRebuild: true,
+            cacheRestored: false,
+            items: reports
+          };
+          await writeFile('.media-lifecycle-bundle/ffprobe-report.json', JSON.stringify(report, null, 2) + '\n');
+          console.log(JSON.stringify(report, null, 2));
+          NODE
+
+      - name: Record regeneration provenance and create artifact integrity manifest
+        env:
+          SOURCE_COMMIT: ${{ env.LOCKED_SOURCE_SHA }}
+          SOURCE_TREE: ${{ env.LOCKED_SOURCE_TREE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          const plan = JSON.parse(await readFile('.media-lifecycle-bundle/media-plan.json', 'utf8'));
+          const report = JSON.parse(await readFile('.media-lifecycle-bundle/ffprobe-report.json', 'utf8'));
+          const provenance = {
+            schemaVersion: 1,
+            source: { commit: process.env.SOURCE_COMMIT, tree: process.env.SOURCE_TREE },
+            originalMediaAccess: 'R2 read-only download',
+            r2Write: false,
+            gitPush: false,
+            productionDeployment: false,
+            forceRebuild: true,
+            cacheRestored: false,
+            generatedItems: report.items.length,
+            pipeline: plan.pipeline,
+            ffmpegVersion: report.ffmpegVersion,
+            ffprobeVersion: report.ffprobeVersion,
+            run: { id: Number(process.env.GITHUB_RUN_ID), attempt: Number(process.env.GITHUB_RUN_ATTEMPT) }
+          };
+          await writeFile('.media-lifecycle-bundle/external-gate-provenance.json', JSON.stringify(provenance, null, 2) + '\n');
+          NODE
+          node scripts/artifact-manifest.mjs create .ci-media-lifecycle-manifest.json .media-lifecycle-bundle
+
+      - name: Upload regenerated media and verification evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-real-ffmpeg-regeneration
+          path: |
+            .media-lifecycle-bundle/
+            .ci-media-lifecycle-manifest.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summarize read-only boundary
+        if: always()
+        run: |
+          {
+            echo "### Read-only External Gate Boundary"
+            echo "- Source checkout: exact locked commit/tree"
+            echo "- Original R2 access: read-only credentials and download operations only"
+            echo "- R2 writes/deletes: none"
+            echo "- Git push: none"
+            echo "- Production deployment: none"
+            echo "- Generated Preview/Poster files: uploaded only as GitHub Actions artifact"
+          } >> "$GITHUB_STEP_SUMMARY"

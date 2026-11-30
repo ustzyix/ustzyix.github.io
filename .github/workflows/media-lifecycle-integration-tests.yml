@@ -65,9 +65,10 @@ jobs:
             ':!.github/workflows/phase-3e-external-gates.yml')"
           expected_protected_files="$(printf '%s\n' \
             '.github/workflows/media-lifecycle.yml' \
-            '.github/workflows/media-publication-preparation.yml')"
+            '.github/workflows/media-publication-preparation.yml' \
+            'docs/phase-3e-evidence-report.md')"
           if [[ "$changed_protected_files" != "$expected_protected_files" ]]; then
-            echo "::error::Protected workflow changes differ from the two explicitly reviewed workflow boundaries."
+            echo "::error::Protected source changes differ from the three explicitly reviewed file boundaries."
             printf '%s\n' "$changed_protected_files"
             exit 1
           fi

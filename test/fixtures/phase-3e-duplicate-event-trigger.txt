@@ -1,0 +1,3 @@
+Phase 3E Scenario 3 duplicate GitHub webhook delivery test trigger.
+
+This file exists only to create a minimal pull_request opened event for the isolated event-ingress test. Do not merge this branch.

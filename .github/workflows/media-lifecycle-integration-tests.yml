@@ -21,6 +21,7 @@ concurrency:
 
 env:
   EXPECTED_SOURCE_SHA: b0185ed70ab459e9a468998ae61a514f34de83d9
+  EXPECTED_SOURCE_BRANCH: phase-3d/publication-preparation
 
 jobs:
   resolve-source:
@@ -30,7 +31,9 @@ jobs:
     outputs:
       source_sha: ${{ steps.lock.outputs.source_sha }}
       source_tree: ${{ steps.lock.outputs.source_tree }}
+      source_branch: ${{ steps.lock.outputs.source_branch }}
       test_commit: ${{ steps.lock.outputs.test_commit }}
+      test_branch: ${{ steps.lock.outputs.test_branch }}
     steps:
       - name: Checkout immutable test candidate
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -44,6 +47,11 @@ jobs:
         run: |
           set -euo pipefail
           git cat-file -e "$EXPECTED_SOURCE_SHA^{commit}"
+          git fetch origin "$EXPECTED_SOURCE_BRANCH"
+          git merge-base --is-ancestor "$EXPECTED_SOURCE_SHA" "origin/$EXPECTED_SOURCE_BRANCH" || {
+            echo "::error::Locked Source Commit is not contained in the declared Source Branch."
+            exit 1
+          }
           git merge-base --is-ancestor "$EXPECTED_SOURCE_SHA" HEAD || {
             echo "::error::Locked Source Commit is not an ancestor of this test candidate."
             exit 1
@@ -59,15 +67,20 @@ jobs:
           fi
           source_tree="$(git rev-parse "$EXPECTED_SOURCE_SHA^{tree}")"
           test_commit="$(git rev-parse HEAD)"
+          test_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           {
             echo "source_sha=$EXPECTED_SOURCE_SHA"
             echo "source_tree=$source_tree"
+            echo "source_branch=$EXPECTED_SOURCE_BRANCH"
             echo "test_commit=$test_commit"
+            echo "test_branch=$test_branch"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Phase 3E Source Lock"
             echo "- Locked application commit: $EXPECTED_SOURCE_SHA"
+            echo "- Locked application branch: $EXPECTED_SOURCE_BRANCH"
             echo "- Locked application tree: $source_tree"
+            echo "- Test harness branch: $test_branch"
             echo "- Test harness commit: $test_commit"
             echo "- Protected application paths match the locked commit."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -251,12 +264,12 @@ jobs:
           };
 
           const pyLog = await read('python-tests.log');
-          const pyTotal = Number(pyLog.match(/Ran (\\d+) tests?/i)?.[1] ?? NaN);
-          const pyFailureMatch = pyLog.match(/FAILED \\(([^)]*)\\)/);
-          const pyOkMatch = pyLog.match(/OK(?: \\(([^)]*)\\))?/);
+          const pyTotal = Number(pyLog.match(/Ran (\d+) tests?/i)?.[1] ?? NaN);
+          const pyFailureMatch = pyLog.match(/FAILED \(([^)]*)\)/);
+          const pyOkMatch = pyLog.match(/OK(?: \(([^)]*)\))?/);
           const pyFailureText = pyFailureMatch?.[1] ?? '';
-          const pySkipped = Number(pyFailureText.match(/skipped=(\\d+)/)?.[1] ?? pyOkMatch?.[1]?.match(/skipped=(\\d+)/)?.[1] ?? 0);
-          const pyFailures = Number(pyFailureText.match(/failures=(\\d+)/)?.[1] ?? 0) + Number(pyFailureText.match(/errors=(\\d+)/)?.[1] ?? 0);
+          const pySkipped = Number(pyFailureText.match(/skipped=(\d+)/)?.[1] ?? pyOkMatch?.[1]?.match(/skipped=(\d+)/)?.[1] ?? 0);
+          const pyFailures = Number(pyFailureText.match(/failures=(\d+)/)?.[1] ?? 0) + Number(pyFailureText.match(/errors=(\d+)/)?.[1] ?? 0);
           const pythonCounts = {
             total: pyTotal,
             passed: Number.isFinite(pyTotal) ? pyTotal - pyFailures - pySkipped : NaN,
@@ -391,10 +404,10 @@ jobs:
           const safetyChecks = {
             e2eReadsR2Original: e2e.includes('plays the Motion preview and original video from Cloudflare R2'),
             e2eReadsR2Preview: e2e.includes('/videos/preview/008.END_1.preview.mp4'),
-            noR2Credentials: !/secrets\\.R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY|READ_ACCESS_KEY_ID|READ_SECRET_ACCESS_KEY)/.test(workflow),
-            noR2MutationCommands: !/\\b(?:wrangler\\s+r2|upload-previews|put-object|delete-object)\\b/i.test(workflow),
-            noGitPush: !/\\bgit\\s+push\\b/i.test(workflow),
-            noProductionDeployment: !/\\bdeploy-pages\\b|\\bwrangler\\s+deploy\\b/i.test(workflow),
+            noR2Credentials: !/secrets\.R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY|READ_ACCESS_KEY_ID|READ_SECRET_ACCESS_KEY)/.test(workflow),
+            noR2MutationCommands: !/\b(?:wrangler\s+r2|upload-previews|put-object|delete-object)\b/i.test(workflow),
+            noGitPush: !/\bgit\s+push\b/i.test(workflow),
+            noProductionDeployment: !/\bdeploy-pages\b|\bwrangler\s+deploy\b/i.test(workflow),
             fullE2EConfigured: workflow.includes('npx playwright test --reporter=json')
           };
           if (Object.values(safetyChecks).some(value => value !== true)) {
@@ -403,7 +416,7 @@ jobs:
 
           const passed = Object.values(results).every(value => value === 'success') &&
             fullSuite.status === 'passed' &&
-            fullSuite.counts && fullSuite.counts.failed === 0 &&
+            fullSuite.counts && fullSuite.counts.failed === 0 && fullSuite.counts.total > 0 &&
             Object.values(safetyChecks).every(Boolean);
           const report = {
             phase: '3E',
@@ -469,7 +482,6 @@ jobs:
       - name: Fail if any Integration Gate or Full Suite did not pass
         if: always()
         env:
-          REPORT_STATUS: ${{ steps.report.outputs.status }}
           SOURCE_RESULT: ${{ needs.resolve-source.result }}
           SOURCE_INTEGRITY_RESULT: ${{ needs.source-integrity.result }}
           MEDIA_LIFECYCLE_RESULT: ${{ needs.media-lifecycle.result }}

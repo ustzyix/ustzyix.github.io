@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - phase-3d/publication-preparation
+      - phase-3e/integration-test-coverage
     paths:
       - 'test/**'
       - '.github/workflows/media-lifecycle-integration-tests.yml'

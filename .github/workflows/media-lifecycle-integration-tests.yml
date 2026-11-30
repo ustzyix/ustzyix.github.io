@@ -187,6 +187,9 @@ jobs:
       - name: Create machine-readable Integration Report
         env:
           SOURCE_RESULT: ${{ needs.resolve-source.result }}
+          SOURCE_TREE: ${{ needs.resolve-source.outputs.source_tree }}
+          TEST_COMMIT: ${{ needs.resolve-source.outputs.test_commit }}
+          TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
           SOURCE_INTEGRITY_RESULT: ${{ needs.source-integrity.result }}
           MEDIA_LIFECYCLE_RESULT: ${{ needs.media-lifecycle.result }}
           ARTIFACT_INTEGRITY_RESULT: ${{ needs.artifact-integrity.result }}
@@ -209,8 +212,10 @@ jobs:
             status: passed ? 'passed' : 'failed',
             source: {
               repository: process.env.GITHUB_REPOSITORY,
-              branch: process.env.GITHUB_REF_NAME,
-              commit: 'b0185ed70ab459e9a468998ae61a514f34de83d9'
+              branch: process.env.TEST_BRANCH,
+              commit: 'b0185ed70ab459e9a468998ae61a514f34de83d9',
+              tree: process.env.SOURCE_TREE,
+              testHarnessCommit: process.env.TEST_COMMIT
             },
             tests: results,
             externalGates: {

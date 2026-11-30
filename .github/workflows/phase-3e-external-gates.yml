@@ -192,8 +192,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/validate-media-lifecycle.mjs --pre-generation
           node scripts/media-plan.mjs
+          node scripts/validate-media-lifecycle.mjs --pre-generation
 
       - name: Force uncached real FFmpeg regeneration
         shell: bash

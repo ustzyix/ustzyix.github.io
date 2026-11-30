@@ -5,7 +5,6 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import "./phase-3e-coverage.test.mjs";
 import {
   verifyR2Media,
   verifyGitPosters,

@@ -1,232 +1,456 @@
-# Phase 4A — Test Environment & Safety Design
+# Phase 4A — Test Environment & Safety Design (Revision 2)
 
-## 1. Status and scope
+## 1. Status, revision, and authority
 
 - Phase: 4A — Test Environment & Safety Design
-- Status: Design specification drafted; no test infrastructure provisioned.
-- Repository: `ustzyix/ustzyix.github.io`
+- Revision: 2
+- Status: Revised specification; pending user review and explicit Phase 4B approval.
+- Application repository: `ustzyix/ustzyix.github.io`
 - Design branch: `phase-4a/test-environment-safety-design`
-- Base: `phase-3d/publication-preparation`
-- Base commit: `fec7c96a22a64189656ab6ae8a32d24f3e10a356`
+- Design base: `phase-3d/publication-preparation`
+- Design base commit: `fec7c96a22a64189656ab6ae8a32d24f3e10a356`
+- Application Source Lock (unchanged):
+  - Commit: `b0185ed70ab459e9a468998ae61a514f34de83d9`
+  - Tree: `c829ed45e243df7299288e5aebc04b17ddbcdbc9`
 
-This document defines an isolated environment for higher-fidelity integration testing of the eight Phase 3E scenarios. It does not authorize infrastructure creation, secret configuration, workflow dispatch, Production deployment, changes to the application Source Lock, or any operation against Production storage.
+This revision strengthens GitHub isolation, makes credential scopes enforceable, and defines two-phase teardown and retention. It remains a design document only.
+
+**This document does not authorize** creating a test repository, Cloudflare resources, credentials, secrets, GitHub Apps, webhooks, workflows, or external service configuration. Those actions require a separate explicit approval after the Phase 4B implementation plan is reviewed.
 
 ## 2. Design objectives
 
-1. Exercise real external service boundaries where practical: GitHub Actions/API, Cloudflare Worker, Cloudflare D1, a dedicated Cloudflare R2 test bucket, Git candidate commits, and browser requests.
-2. Preserve the Production boundary: no Production R2 credentials, Original R2 writes, Production publishing, or Pages deployment.
-3. Keep the existing application Source Lock unchanged.
-4. Make every test execution attributable through a correlation record linking event delivery, orchestration, source, artifacts, storage, Git, and browser evidence.
-5. Distinguish a real external integration result from a mock, stub, synthetic response, or isolated unit test.
-6. Make teardown safe and auditable without deleting or modifying any Production data.
+1. Exercise real external service boundaries using isolated test resources.
+2. Ensure test identities have no write or dispatch authority in the Application repository.
+3. Use synthetic media and dedicated Test R2/D1 resources only.
+4. Preserve the Application Source Lock and Production state.
+5. Link each test event, workflow run, artifact, storage operation, Git commit, and browser trace through a stable correlation record.
+6. Clearly distinguish external integration evidence from mocked or local evidence.
+7. Make cleanup deliberate, reviewable, reversible where possible, and independently authorized.
 
 ## 3. Environment topology
 
-### 3.1 Proposed isolated resources
+### 3.1 Repository separation — mandatory
 
-| Component | Test resource | Isolation requirement |
+Phase 4 integration writes MUST run in a separate GitHub Test Repository. Proposed name:
+
+`ustzyix/media-lifecycle-integration-test`
+
+This is a proposed name only; the repository has not been created.
+
+The repositories have separate responsibilities:
+
+| Repository | Responsibility | Test identity permissions |
 |---|---|---|
-| GitHub | Dedicated test branches and test-only workflows in this repository | No push to `main`; no merge of test PRs to `main`; workflow permissions least-privilege |
-| Orchestrator | Phase 4 test harness invoking the same validated orchestration modules through explicit test adapters | Must not inherit Production secrets or Production defaults |
-| Cloudflare Worker | Dedicated test ingress Worker on its workers.dev hostname | No custom domain, route, Pages binding, or Production traffic |
-| Cloudflare D1 | Dedicated Phase 4 test database | Separate database ID and schema namespace; no Production D1 binding |
-| Cloudflare R2 | Dedicated test bucket, preferably separate from any existing bucket | Synthetic objects only; no Production bucket credentials or cross-bucket access |
-| Git Posters | Dedicated test candidate branch and synthetic Poster files | No deletion or overwrite of real Poster files |
-| Browser runtime | Local/test deployment served from a test branch or test harness | Media origin explicitly points to the test bucket; no Production media origin |
-| Evidence | GitHub Actions artifacts plus committed Markdown evidence reports | Run-scoped names, checksums, retention policy, no secrets or personal data |
+| Application: `ustzyix/ustzyix.github.io` | Locked application source and Production website | Test identities: no write, no Actions dispatch, no PR creation, no secrets access |
+| Test: `ustzyix/media-lifecycle-integration-test` | Test workflows, test branches, test fixtures, synthetic Posters, test evidence | Test App may receive only the explicitly listed Test Repository permissions |
 
-A dedicated bucket is preferred over a prefix in a shared bucket because bucket-level credentials and bindings provide a stronger isolation boundary. If account policy makes a dedicated bucket impossible, Phase 4B must stop for a separate review; a prefix alone is not an equivalent security boundary.
+The Test Repository MUST NOT be a fork that inherits Production repository secrets, deployment environments, or privileged workflows. It must be an independent repository with no Pages deployment configuration, no Production deployment credentials, and no Production Cloudflare integration.
 
-### 3.2 Data flow
+Test PRs, CMS draft PRs, candidate commits, and Poster commits MUST target the Test Repository only. No test automation may open or update PRs in the Application repository.
+
+#### Access to locked Application source
+
+The test harness may need to execute code from the locked Application Source Commit. Access must be read-only:
+
+- If the Application repository is public, fetch/checkout the exact locked commit without a credential.
+- If private, use a separate read-only GitHub App or credential with **Contents: read only** on the Application repository. It must not have Actions, Contents write, Pull Requests, Administration, Secrets, Environments, or Deployments permissions.
+- Do not reuse the Test Repository write-capable App for Application repository access.
+- Verify the exact commit and tree before executing the code. Fail closed on mismatch.
+- Never push a branch, create a tag, open a PR, dispatch an Application workflow, or write a status using the source-read identity.
+
+If this read-only access path cannot be demonstrated, Phase 4B must stop; do not broaden permissions to make the test work.
+
+### 3.2 Cloudflare isolation
+
+| Component | Dedicated test resource | Mandatory boundary |
+|---|---|---|
+| Worker | `phase-4-test-event-ingress` on its workers.dev hostname | No custom domain, route, Pages binding, or Production traffic |
+| D1 | `phase-4-test-event-ledger` | Separate database ID; only this database bound to the Test Worker |
+| R2 | `ustzyix-media-lifecycle-phase4-test` | Dedicated bucket; no Production bucket credentials or bindings |
+| Media access | Test-only read proxy Worker | Read-only binding to the Test R2 bucket; no write/delete capability |
+| Browser runtime | Test Repository runtime served locally or from a test-only endpoint | All media origins must be Test-only; no Production media hostname |
+
+The proposed names are subject to availability and approval. They are not proof that resources exist.
+
+A dedicated R2 bucket is mandatory. A prefix in a shared Production bucket is not an acceptable substitute. If a separate bucket cannot be provisioned, Phase 4B stops for a new isolation review.
+
+The Test Worker and Test Harness must have no Production R2 credentials, Production D1 binding, Production API token, or ability to resolve Production secrets.
+
+### 3.3 Test data and evidence
+
+- Synthetic, non-personal media only.
+- Synthetic Poster WebP files in the Test Repository.
+- Test-only manifest and runtime configuration.
+- Deterministic keys, content lengths, content types, and SHA-256 hashes.
+- GitHub Actions artifacts and evidence reports use run-scoped names.
+- Evidence contains no secret values, webhook signatures, access tokens, private account identifiers, or unnecessary personal data.
+
+The term `Original-test` means a synthetic source object in the Test R2 bucket. It does not refer to or contain a Production Original.
+
+### 3.4 Data flow
 
 ```text
-Test GitHub Event
-      |
-      v
-Test Ingress Worker -----> Test D1 delivery ledger
-      |
-      v
-Test-only workflow dispatch
-      |
-      v
-Phase 4 Integration Harness
-      |             |                |
-      v             v                v
-Test R2 Bucket   Test Git Branch   Test Artifact Store
-      |             |                |
-      +-------------+----------------+
-                    |
-                    v
-             Test Runtime Server
-                    |
-                    v
-             Playwright Evidence
+GitHub Test Repository Event
+          |
+          v
+Test Ingress Worker ------> Test D1 ledger
+          |
+          v
+Test Repository Workflow
+          |
+          v
+Phase 4 Test Harness
+     |           |
+     v           v
+Test R2       Test Git tree
+     |           |
+     +-----+-----+
+           |
+           v
+    Test Media Read Proxy
+           |
+           v
+    Playwright Runtime Test
+           |
+           v
+    Sanitized Evidence Artifacts
 ```
 
-Every arrow crossing a service boundary must carry or be associated with a stable `correlation_id`. No component may silently fall back to Production resources.
+Every service boundary must carry or be associated with the same `correlation_id`. No component may infer or silently fall back to Production configuration.
 
 ## 4. Hard safety invariants
 
-The following are non-negotiable acceptance conditions for Phase 4B and later:
+These conditions are mandatory:
 
-1. **No Production R2 access:** test workflows and Workers receive no Production R2 access keys, bucket bindings, or credentials.
-2. **Original media immutability:** test scenarios use synthetic media. Production Original objects remain read-only and are not needed for Phase 4 integration tests.
-3. **No Production publishing:** test workflows must not execute the Production publication path or set publication flags to true.
-4. **No Pages deployment:** test workflows must not push to `main`, invoke the Production Pages workflow, or alter account-level Cloudflare Workers Builds settings.
-5. **No implicit environment selection:** the environment must be an explicit required input or a hard-coded test-only configuration. Missing or unknown environment values fail closed.
-6. **No fallback:** missing test credentials, test bucket, test database, or test media origin must fail the run. The system must never fall back to Production configuration.
-7. **No Source Lock mutation:** the Phase 3D locked Application Source Commit and Tree remain unchanged unless a separately reviewed design change is approved.
-8. **No destructive cleanup:** teardown may delete only resources created by the current test run and only after ownership, environment, and run ID checks pass. Production resources are outside the cleanup identity.
-9. **No secret leakage:** logs, artifacts, screenshots, traces, and evidence reports must redact tokens, signatures, credentials, and account-sensitive identifiers.
-10. **No unapproved infrastructure mutation:** creating D1/R2/Worker resources, configuring webhook secrets, or changing permissions requires a separate explicit approval after this design is reviewed.
+1. Test automation has no write, Actions dispatch, PR, deployment, or secrets permission in the Application repository.
+2. Test workflows execute only in the independent Test Repository.
+3. Test identities receive no Production R2, D1, Worker, Pages, or deployment credentials or bindings.
+4. Production Original objects remain untouched; Phase 4 tests use synthetic data.
+5. Test publishing flags and deployment operations remain disabled. Test R2 writes and Test Git commits are allowed only inside their dedicated test resources.
+6. No test workflow pushes to Application `main`, dispatches Application workflows, opens Application PRs, or changes Application repository settings.
+7. Missing, unknown, or inconsistent environment identifiers fail closed.
+8. Missing test credentials or test resources cause a hard failure; there is no Production fallback.
+9. The Phase 3D Application Source Lock remains unchanged.
+10. Teardown cannot act outside the Test Resource Inventory and current approved Deletion Plan.
+11. Secrets are never emitted into logs, artifacts, screenshots, traces, evidence reports, or chat.
+12. No Cloudflare or GitHub resource is created, modified, or deleted without the required separate approval.
 
-## 5. Credential and permission model
+Any violation of items 1–10 is a safety-boundary failure, not a retryable test failure.
 
-Use separate credentials for separate trust boundaries. Do not reuse the current Production publishing credentials.
+## 5. Credential Permission Matrix — mandatory
 
-| Identity | Minimum intended access | Explicitly prohibited |
+Credentials must be separate by trust boundary. Do not reuse Production publishing credentials or broad personal tokens.
+
+### 5.1 GitHub identities
+
+| Identity | Repository scope | Required permissions | Explicitly denied |
+|---|---|---|---|
+| Test GitHub App — workflow dispatcher | Test Repository only | Actions: read/write as required to dispatch the named Test workflow; Metadata: read | Application repository access; Administration; Contents write; Pull Requests write; Secrets; Environments; Deployments |
+| Test GitHub App — test content publisher | Test Repository only | Contents: read/write; Pull Requests: read/write only if CMS PR tests require it; Metadata: read | Application repository; Administration; Secrets; Environments; Deployments; Pages |
+| Test GitHub App — source reader (only if Application repo is private) | Application Repository only | Contents: read; Metadata: read | Actions; Contents write; Pull Requests; Administration; Secrets; Environments; Deployments |
+| Test workflow `GITHUB_TOKEN` | Test Repository workflow run only | Default read-only; elevate individual job permissions only where required | No `write-all`; no Application repository authority; no Production environment secrets |
+| Human provisioner | Explicitly approved test resources | Resource creation/configuration needed for approved setup | No routine use by workflow runtime; no secret disclosure; no unrelated account-wide changes |
+
+The Test App must be installed only on the Test Repository. Installation scope must be verified before issuing an installation token.
+
+The dispatcher and content-publisher roles should be separate Apps where the integration path permits. If a single App is technically required, its permission set must be the union of required permissions and the residual risk must be reviewed before approval. It must still be installed only on the Test Repository.
+
+GitHub App permissions are repository-level capabilities, not branch-level guarantees. Therefore:
+
+- Branch naming is not treated as an access-control boundary.
+- Test Repository rulesets/branch protection must protect its default branch and workflow definitions.
+- The workflow must reject any target ref outside the explicit Test branch allowlist.
+- Test publisher operations must use a dedicated test branch and must not update the Test Repository default branch.
+- No test credential is installed on the Application repository.
+- If repository rulesets cannot enforce the intended Test Repository boundaries, stop and review before creating write-capable credentials.
+
+### 5.2 Cloudflare identities and bindings
+
+| Identity | Exact intended scope | Explicitly denied |
 |---|---|---|
-| Test ingress Worker | Read webhook secret; write only to test D1; dispatch only the named test workflow/ref | Production D1/R2, repository contents write, Pages deployment |
-| Test GitHub dispatch token | Actions: write for the specific repository; metadata/read access only as required by GitHub | Administration, secrets management, environment management, main-branch contents write |
-| Test R2 writer | Object read/write only in the dedicated test bucket | Any Production bucket, account-wide R2 administration |
-| Test R2 reader | Object read only in the dedicated test bucket | Object write/delete and Production bucket access |
-| Test Poster publisher | Contents write limited operationally to a dedicated test branch; pull-request access only if the test requires PR creation | Main-branch updates, workflow file changes, repository administration |
-| Human operator | Resource creation/configuration only for approved test resources | Secret disclosure in chat, broad account changes, Production configuration changes |
+| Test ingress Worker runtime | Binding to the single Test D1 database; read Test webhook secret; invoke Test Repository workflow using dispatcher identity | Production D1/R2; R2 write; account administration; Production routes |
+| Test R2 writer | Object read/write in the dedicated Test R2 bucket only | Bucket administration; other buckets; Production bucket; account-wide R2 administration |
+| Test R2 reader | Object read in the dedicated Test R2 bucket only | Object write/delete; bucket administration; all Production resources |
+| Test media proxy Worker | Read-only binding to the Test R2 bucket | Write/delete binding; Production bucket; account administration |
+| Human provisioner | Create only approved Test Worker, D1, R2 bucket, bindings, and scoped credentials | No runtime use; no unrelated Production changes |
 
-Where GitHub fine-grained permissions cannot restrict a token to a branch, enforce branch restrictions in workflow code and repository rules, and use a separate test repository if the required isolation cannot be demonstrated. Do not assume a token is branch-scoped when the platform permission is repository-scoped.
+R2 credentials must be created with bucket-scoped object permissions. The exact permission selection and bucket scope must be inspected and recorded before use. If the platform cannot enforce bucket scope, provisioning stops for review.
 
-Secrets should be stored as test-only GitHub Actions secrets or Worker secrets. Secret values must never be written to artifacts, evidence reports, command output, or chat. Rotation and revocation steps must be documented before provisioning.
+D1 access for the ingress Worker must be through a binding to the dedicated Test D1 database. Do not give the Worker a general account API token for D1 administration.
 
-## 6. Resource naming, ownership, and lifecycle
+Provisioning credentials and runtime credentials must be different. Test Workflows must not receive Cloudflare account administration tokens.
 
-Proposed names (subject to availability and review):
+### 5.3 GitHub Actions job permission profiles
 
-- Worker: `phase-4-test-event-ingress`
-- D1: `phase-4-test-event-ledger`
-- R2 bucket: `ustzyix-media-lifecycle-phase4-test`
-- Git branches: `phase-4/*` and `phase-4evidence/*`
-- Artifact prefix: `phase4-<scenario>-<run_id>-attempt-<n>`
+Every Test workflow must declare workflow-level least privilege and job-level overrides only when needed.
 
-Each created resource must have an ownership record containing:
+Default workflow profile:
+
+```yaml
+permissions:
+  contents: read
+```
+
+Dispatcher job, only if it calls GitHub Actions dispatch within the Test Repository:
+
+```yaml
+permissions:
+  actions: write
+  contents: read
+```
+
+Test content publisher job, only if it commits synthetic files or opens a Test PR:
+
+```yaml
+permissions:
+  contents: write
+  pull-requests: write
+```
+
+The publisher job must run in a separate job from untrusted test execution and must not consume artifacts or scripts from untrusted PR code without validation. Do not combine dispatch, content publishing, and arbitrary test execution into one privileged job.
+
+No Phase 4 workflow may request `pages: write`, `id-token: write` for deployment, `deployments: write`, `administration: write`, or `secrets: write`. Any later requirement for such a permission requires a new review and explicit approval.
+
+### 5.4 Secret handling
+
+- Store runtime secrets only in Test Repository Actions secrets/environments or Test Worker secrets as appropriate.
+- Do not create secrets in the Application repository.
+- Do not expose secrets to fork PRs or untrusted pull-request code.
+- Use short-lived GitHub App installation tokens where possible.
+- Keep webhook secret, GitHub App private key, and R2 credentials separate.
+- Document owner, purpose, scope, rotation interval, revocation procedure, and last rotation date in a secret inventory without recording secret values.
+- Redact authorization headers, signatures, tokens, and credential-bearing URLs from logs and artifacts.
+- Revoke runtime credentials before deleting the associated Worker or repository integration.
+
+## 6. Resource inventory and ownership
+
+Proposed inventory:
+
+| Resource | Proposed identifier | Owner marker |
+|---|---|---|
+| GitHub Test Repository | `ustzyix/media-lifecycle-integration-test` | Repository description/topic marks Phase 4 Test |
+| Test ingress Worker | `phase-4-test-event-ingress` | `environment=test; project=media-lifecycle; phase=4` |
+| Test media proxy Worker | `phase-4-test-media-read` | Same Test ownership marker |
+| Test D1 | `phase-4-test-event-ledger` | Same Test ownership marker |
+| Test R2 bucket | `ustzyix-media-lifecycle-phase4-test` | Same Test ownership marker in inventory |
+| Test artifacts | `phase4-<scenario>-<run_id>-attempt-<n>` | Run ID and correlation ID |
+| Test Git branches | `phase-4/*` | Test Repository only |
+
+Every provisioned resource must have an inventory record with:
 - Environment = `test`
 - Project = `media-lifecycle`
 - Phase = `4`
+- Resource type and exact provider resource identifier
 - Creation approval reference
 - Creation timestamp
 - Owner/maintainer
-- Intended retention and teardown date
+- Credential references (names only, never values)
+- Retention/teardown date
+- Current state and last verification timestamp
 
-Do not put secrets, account IDs, or private endpoints in the ownership record. Resource deletion must be a separately logged operation and must verify the resource's test ownership before acting.
+Do not store secrets, account IDs, or private credential-bearing endpoints in the inventory. Provider resource IDs may be stored in a restricted operational inventory; public evidence should use aliases.
 
 ## 7. Test data contract
 
-- Use synthetic, non-personal video/audio/image assets generated specifically for testing.
-- Use deterministic filenames and content hashes.
-- Use synthetic Poster WebP files in a test-only Git path.
-- Use a test-only manifest and test-only runtime configuration.
-- Ensure all media URLs resolve to the dedicated test bucket or local test server.
-- Ensure test assets cannot be mistaken for publishable Production media.
-- Do not copy Production Originals into the test bucket unless a future, separately approved review establishes a compelling need and a safe, read-only extraction process. Synthetic media is the default.
+Each test object record must include:
+- `scenario_id`
+- `correlation_id`
+- `object_role` (`Original-test` or `Preview-test`)
+- `object_key`
+- `content_length`
+- `content_type`
+- `sha256`
+- `created_by_run_id`
+- `created_at`
+- `retention_until`
 
-Each test object record should include `scenario_id`, `correlation_id`, object role (Original-test or Preview-test), key, content length, content type, SHA-256, creation run ID, and expected retention. The word “Original” in this test contract denotes a synthetic source asset, not a Production Original.
+Synthetic media only. Do not copy Production Originals into the Test Bucket. Test manifests and runtime configuration must be stored in the Test Repository and must not be publishable by the Production pipeline.
 
-## 8. Workflow and execution controls
+## 8. Workflow execution controls
 
-Every Phase 4 workflow must:
+Every Test workflow must:
 
-- Run only from an explicitly approved Phase 4 test branch or a narrowly scoped test event.
+- Run only in the independent Test Repository.
+- Validate repository identity, workflow identity, branch/ref, event type, environment marker, and resource aliases before any external write.
+- Use a fixed Test Resource Inventory; do not accept arbitrary bucket, database, or repository names from untrusted inputs.
+- Use explicit `environment=test`; missing or unknown values fail closed.
 - Declare least-privilege `permissions`; avoid `write-all`.
-- Use concurrency groups that prevent accidental overlapping mutation of the same test fixture.
-- Validate the expected repository, branch, workflow identity, environment, and test resource identifiers before any external write.
-- Require an explicit `environment=test` assertion and fail closed on mismatch.
-- Use separate test-only workflow files; do not modify Production workflow triggers as a shortcut.
-- Avoid `workflow_run` or reusable-workflow privilege escalation unless the caller/callee trust boundary is explicitly validated.
-- Upload evidence even on failure, while ensuring artifact contents are sanitized.
-- Record the exact commit SHA tested, not just the branch name.
-- Never enable R2/Git publication or deployment gates by changing a boolean alone; the target resource identity must also be verified.
+- Use concurrency groups to prevent overlapping writes to the same fixture.
+- Record exact source commit and tree SHA, workflow run ID, attempt, and job IDs.
+- Use Test Storage Adapters and Test Git adapters. Never dispatch the Production-configured `media-lifecycle.yml` or `media-publication-preparation.yml`.
+- Keep Test R2 writes and Test Git commits confined to the dedicated Test resources.
+- Keep Pages deployment and Production publishing absent from Test workflows.
+- Avoid unsafe `pull_request_target`, privileged `workflow_run`, or reusable-workflow patterns unless separately threat-modelled and approved.
+- Upload sanitized evidence on success and failure.
+- Stop immediately on any Production hostname, resource identifier, credential source, or Application repository write attempt.
 
-The current Orchestrator may access Production Original R2 through existing configuration. Therefore, Phase 4B must not simply dispatch the existing Production-configured `media-lifecycle.yml` and assume it is safe. The harness must route the same relevant logic through explicit Test Storage Adapters and test-only credentials, or use a reviewed test-only workflow that cannot resolve Production secrets.
+The existing Application Orchestrator and Publication Preparation workflow are not safe Test Harness entry points by assumption. Their existing configuration includes real R2 credentials and candidate Git writes. Phase 4B must reuse only reviewed logic through Test adapters or a separately reviewed Test workflow in the Test Repository.
 
 ## 9. Scenario-to-environment coverage
 
-| Scenario | Phase 4 integration target | Required external proof |
+| Scenario | Test integration target | Required external proof |
 |---|---|---|
-| 1 — CMS Draft PR | Test CMS submission and duplicate submission against a test branch | Actual bot/API response; one idempotent Draft PR or a documented duplicate rejection; PR and commit identifiers |
-| 2 — Candidate Merge / Orchestrator | Test candidate event through the test Orchestrator and all eligible test gates | Actual GitHub event, run/job IDs, test R2 checks, test Poster commit, gate outcomes; deployment remains disabled |
-| 3 — Duplicate Event | Redeliver the same GitHub delivery to the test Worker | Same Hook ID + Delivery ID, real test D1 claim record, duplicate response, one dispatch/run; separately test dispatch failure and reconciliation |
-| 4 — Retry | Inject a controlled transient failure in test media generation or test storage adapter | Actual attempt numbers, failure classification, retry success, stable idempotency key, no duplicate side effects |
-| 5 — Source Lock Negative | Send mismatched commit/tree/manifest through the test Orchestrator entry point | Actual workflow rejection before R2/Git writes; evidence of zero external side effects |
-| 6 — Missing Preview | Create test Original and omit test Preview in real test R2 | Real R2 HeadObject 404 distinguished from AccessDenied/timeout; gate fails and test Original remains unchanged |
-| 7 — Missing Poster | Candidate test commit references a missing Poster | Real Git tree/contents inspection rejects the candidate; no real repository Poster is deleted |
-| 8 — Runtime Negative | Test Gallery runtime uses real test R2 Preview URL that returns 404 | Browser trace shows real test-bucket 404, Preview error state, and zero Original-test fallback requests; positive Lightbox test separately verifies intended Original-test request |
+| 1 — CMS Draft PR | CMS submission and duplicate submission in Test Repository | Real Test PR/bot response; one idempotent Draft PR or documented duplicate rejection; PR/commit identifiers |
+| 2 — Candidate Merge / Orchestrator | Test candidate event through Test Orchestrator and Test gates | Real Test Repository event, run/job IDs, Test R2 checks, Test Poster commit; deployment absent |
+| 3 — Duplicate Event | Redeliver same webhook delivery to Test Worker | Same Hook ID + Delivery ID; real Test D1 claim; duplicate response; one dispatch/run; dispatch-failure reconciliation |
+| 4 — Retry | Controlled transient failure in synthetic media generation or Test storage adapter | Actual attempts, classification, retry result, idempotency key, no duplicate side effects |
+| 5 — Source Lock Negative | Mismatched commit/tree/manifest through Test Orchestrator entry point | Real workflow rejection before Test R2/Git writes; zero external side effects |
+| 6 — Missing Preview | Test Original exists; Test Preview absent in real Test R2 | Real R2 404 distinguished from AccessDenied/timeout; gate fails; Test Original unchanged |
+| 7 — Missing Poster | Test candidate commit references missing synthetic Poster | Real Test Git tree inspection rejects candidate; no Application repository files touched |
+| 8 — Runtime Negative | Gallery uses Test R2 Preview URL that returns real 404 | Browser trace shows Test bucket 404, Preview error state, no Original-test fallback; positive Lightbox path separately checks Original-test |
 
-A scenario is not “real external integration” merely because it runs in GitHub Actions. The evidence must show that the named external service was actually contacted and returned the observed result.
+A GitHub Actions run alone is not proof of external integration. Evidence must identify the external Test service contacted and the response received.
 
 ## 10. Correlation and evidence contract
 
-A single test execution must be traceable through these fields where applicable:
+Each execution must link, where applicable:
 
-- `phase`: `4`
-- `scenario_id`: `1` through `8`
-- `correlation_id`: stable UUID generated at test ingress
-- `github_delivery_id` and `github_hook_id`
-- `worker_request_id`
-- `d1_delivery_key` and resulting state (never include secrets)
-- `workflow_run_id`, `workflow_attempt`, `job_id`, `job_attempt`
-- `source_commit_sha`, `source_tree_sha`, locked Source Commit/Tree
-- `artifact_id`, artifact name, SHA-256
-- test R2 bucket alias, object key, role, HTTP status, content length, SHA-256
-- test Git branch, candidate commit, changed paths
-- browser URL origin, request URL path, HTTP status, request count, trace/screenshot artifact IDs
-- final assertion result and explicit proof boundary
+- `phase=4`, `scenario_id=1..8`
+- `correlation_id` (stable UUID)
+- GitHub Test Repository, delivery ID, hook ID
+- Worker request ID and D1 delivery key/state
+- Workflow run ID, workflow attempt, job ID, job attempt
+- Application Source Commit/Tree and verified locked commit/tree
+- Artifact ID, name, SHA-256
+- Test R2 bucket alias, object key, role, HTTP status, content length, SHA-256
+- Test Git branch, candidate commit, changed paths
+- Browser media origin alias, request path, HTTP status, request count, trace/screenshot artifact IDs
+- Final assertion and proof boundary
 
-Evidence reports must state whether each result is:
-- `REAL_EXTERNAL` — a real request to a dedicated test service;
-- `MOCKED` — response supplied by a mock/stub;
-- `ISOLATED_LOCAL` — actual code under test, but local filesystem/database or temporary repository;
-- `SYNTHETIC_RUNTIME` — browser/runtime behavior with synthetic network interception.
+Evidence classification:
+- `REAL_EXTERNAL`: actual request to dedicated Test service.
+- `MOCKED`: response supplied by a mock/stub.
+- `ISOLATED_LOCAL`: actual code, but local filesystem/database or temporary repository.
+- `SYNTHETIC_RUNTIME`: browser/runtime behavior with synthetic network interception.
 
-Do not combine these labels or upgrade a proof level without evidence.
+Do not upgrade a proof classification without the corresponding external evidence.
 
-## 11. Failure handling and teardown
+## 11. Failure handling
 
-- Classify failures as transient, permanent, configuration, authorization, integrity, or safety-boundary violations.
-- Retry only explicitly classified transient failures, with bounded attempts and backoff.
-- Preserve failed attempt logs and sanitized evidence.
+Classify failures as transient, permanent, configuration, authorization, integrity, or safety-boundary violations.
+
+- Retry only classified transient failures, with bounded attempts and backoff.
+- Preserve sanitized evidence for every attempt.
 - Do not automatically retry non-idempotent external writes.
-- For webhook dispatch failures, use a durable outbox/reconciliation design in Phase 4B/4C; do not claim distributed exactly-once delivery.
-- Teardown is allowed only for test resources and run-owned objects. Verify environment marker, resource identity, and correlation/run ownership before deletion.
-- Retain evidence long enough to complete review; define exact retention before provisioning.
-- Any observed Production hostname, Production bucket identity, `main` push, or unexpected credential use is a hard stop. Cancel the run where safe, preserve sanitized evidence, and investigate before resuming.
+- Use a durable outbox/reconciliation design for webhook dispatch failures; do not claim distributed exactly-once delivery.
+- A safety-boundary violation stops the run and blocks further writes until reviewed.
+- Do not clean up evidence as part of routine fixture cleanup.
 
-## 12. Phase 4A exit criteria
+## 12. Two-Phase Teardown Policy
 
-Phase 4A is ready for review when:
+Teardown is not an automatic finalizer. It is a separately authorized operation.
 
-- [x] Test environment topology is defined.
-- [x] Production isolation invariants are explicit.
-- [x] Credential roles and prohibited permissions are specified.
-- [x] Test data and resource lifecycle are defined.
-- [x] Workflow guardrails are specified.
-- [x] All eight scenarios are mapped to external integration proof.
-- [x] Correlation/evidence contract is defined.
-- [x] Failure handling and teardown controls are specified.
-- [ ] User reviews and approves the design.
-- [ ] Resource inventory, retention, and exact permission scopes are confirmed before provisioning.
+### 12.1 Phase A — Plan and Dry Run (read-only)
 
-## 13. Explicitly out of scope
+The teardown planner must produce a Deletion Plan without deleting anything. The plan must contain:
 
-This Phase 4A document does not:
-- Create or configure Cloudflare Worker, D1, R2, routes, domains, or bindings.
-- Create or change GitHub secrets, tokens, environments, repository rules, or account-level settings.
-- Dispatch any workflow or redeliver any webhook.
-- Change Production workflows, application code, runtime behavior, Source Lock, or main branch.
+- Teardown request ID and requesting operator
+- Test environment and phase markers
+- Resource type and exact provider identifier
+- Ownership/inventory record reference
+- Resource creation approval reference
+- Run IDs and correlation IDs associated with run-owned objects
+- Exact object keys/row IDs/branch names/artifact IDs proposed for removal
+- Reason for removal and retention eligibility
+- Expected impact and dependencies
+- Verification results proving the resource belongs to the Test Environment
+- Items explicitly excluded from deletion
+- Plan checksum and creation timestamp
+
+The Dry Run must fail closed if any resource lacks an exact inventory match, ownership marker, test-only credential scope, or run ownership proof.
+
+The plan must explicitly confirm:
+- No Application repository resource is targeted.
+- No `main` branch is targeted.
+- No Production R2 bucket/object or Production D1/Worker is targeted.
+- No Production Pages/Cloudflare deployment resource is targeted.
+- Evidence reports are excluded from fixture cleanup.
+
+### 12.2 Phase B — Explicit approval and execution
+
+Execution requires a separate explicit user approval of the exact Deletion Plan (including its plan checksum and resource list). Approval of Phase 4B or approval of a previous cleanup does not authorize a later teardown.
+
+Execution rules:
+
+1. Re-fetch each resource and revalidate its inventory identity immediately before deletion.
+2. Use a dedicated cleanup identity with only the permissions needed for the approved resource types.
+3. Delete only the exact allowlisted object keys, row IDs, branches, or artifacts in the approved plan.
+4. Do not use wildcard bucket deletion, whole-database deletion, account-wide cleanup, or broad prefix deletion.
+5. Do not delete Worker, D1 database, R2 bucket, GitHub Test Repository, GitHub App, or credentials in the same operation as run-fixture cleanup. These are infrastructure teardown and require a separate plan and approval.
+6. Record each operation result, timestamp, resource ID, operator, plan checksum, and verification result.
+7. If an identity or resource mismatch occurs, stop the entire teardown; do not continue to the next item.
+8. Revoke runtime credentials before separately approved infrastructure deletion.
+9. Preserve evidence and audit records according to retention policy.
+
+### 12.3 Resource-specific teardown rules
+
+| Resource | Run-level cleanup | Infrastructure teardown |
+|---|---|---|
+| Test R2 objects | Exact object keys in approved run manifest only | Bucket deletion requires separate plan/approval |
+| Test D1 rows | Exact rows keyed by approved run/correlation IDs | Database deletion requires separate plan/approval |
+| Test Git branches | Exact non-default Test Repository branches with no open PR or required evidence dependency | Test Repository deletion requires separate plan/approval |
+| Test PRs | Close only if explicitly listed; do not merge | Repository removal is separate |
+| GitHub Actions artifacts | Delete only exact artifact IDs after retention/review requirements | No broad artifact purge |
+| Test Workers | Not part of run cleanup | Disable ingress first; delete only under separate infrastructure plan |
+| GitHub Apps/tokens/secrets | Never part of run cleanup | Revoke/delete under separate credential retirement plan |
+| Evidence reports | Never auto-delete with fixtures | Retain according to evidence retention schedule |
+
+### 12.4 Retention schedule
+
+The following are mandatory default retention periods for Phase 4 test assets. A shorter period requires a documented reason and explicit approval; a longer period is allowed where an investigation or audit hold applies.
+
+| Data/resource | Default retention | Expiry action |
+|---|---:|---|
+| Run-scoped Test R2 objects | 14 days after run completion | Add exact keys to a Dry Run deletion plan; delete only after approval |
+| Run-scoped Test D1 delivery rows | 30 days after run completion | Export sanitized evidence first; then plan exact row deletion |
+| GitHub Actions artifacts | 30 days | Platform retention expiry or exact artifact deletion after evidence review |
+| Test branches and closed test PRs | 30 days after scenario acceptance | Candidate for plan-based deletion only if no open PR, dependency, or evidence reference |
+| Test Worker, D1 database, R2 bucket | Retain for duration of Phase 4; review at phase closure | Separate infrastructure teardown plan and approval |
+| GitHub App installation and credentials | Retain only while required; review at phase closure | Revoke promptly when no longer required, using separate credential retirement approval |
+| Final evidence reports and audit records | 90 days after Phase 4 acceptance | Archive or delete only under a separately reviewed evidence-retention action |
+
+Retention clock begins at the relevant run completion or Phase 4 acceptance event stated above. An active investigation, unresolved failure, or audit hold suspends expiry. Evidence must be exported and verified before deleting any underlying run artifacts or D1 rows required to support it.
+
+## 13. Phase 4A exit criteria
+
+- [x] Test environment topology defined.
+- [x] Independent GitHub Test Repository boundary specified.
+- [x] Application source access is read-only and separately credentialed.
+- [x] Cloudflare Worker, D1, and R2 isolation requirements specified.
+- [x] Enforceable GitHub and Cloudflare credential permission matrix defined.
+- [x] Test data and workflow guardrails defined.
+- [x] All eight scenarios mapped to external integration evidence.
+- [x] Correlation/evidence contract defined.
+- [x] Two-phase teardown, resource-specific rules, and retention schedule defined.
+- [ ] User reviews and explicitly approves Revision 2.
+- [ ] Phase 4B implementation plan is reviewed and separately approved.
+- [ ] Resource inventory, provider permission selections, secret ownership/rotation, cost estimate, and teardown plan are confirmed before provisioning.
+
+## 14. Explicitly out of scope
+
+This document does not:
+- Create the proposed Test Repository or any Cloudflare Worker, D1, R2 bucket, route, domain, binding, or resource.
+- Create or change GitHub Apps, tokens, secrets, environments, repository rulesets, or account settings.
+- Configure webhooks or dispatch workflows.
+- Change Application workflows, application code, runtime behavior, Source Lock, or Application `main`.
 - Merge PR #90, #91, or #92.
 - Upload, overwrite, or delete any Production R2 object.
 - Deploy or publish to Production.
+- Execute teardown or delete any test resource.
 
-## 14. Gate to Phase 4B
+## 15. Gate to Phase 4B
 
-Phase 4B may begin only after this design is reviewed and separately approved. The Phase 4B proposal must first provide a concrete resource inventory, exact permission scopes, secret ownership/rotation plan, cost/retention estimate, teardown procedure, and proof that test workflows cannot resolve Production credentials or resources.
+Phase 4B may be proposed only after Revision 2 is accepted. Its implementation plan must include:
 
-No infrastructure provisioning is authorized by this document.
+1. Exact Test Repository creation/configuration proposal and default-branch protection/ruleset proof.
+2. Exact GitHub App permission screens/scopes and installation target.
+3. Exact Cloudflare R2 bucket-scoped permission selection and D1/Worker binding plan.
+4. Resource inventory with provider IDs after approved provisioning (not to be guessed in advance).
+5. Secret ownership, storage, rotation, and revocation plan.
+6. Cost estimate and retention schedule.
+7. Test workflow threat model and proof that Test identities cannot write to or dispatch workflows in the Application repository.
+8. Two-phase teardown planner design and sample Dry Run output.
+9. A test proving missing/invalid environment configuration fails closed.
+10. Confirmation that no Production credentials or resource bindings are reachable from the Test Harness.
+
+**No infrastructure provisioning, credential creation, workflow dispatch, teardown, merge, or Production operation is authorized by this Revision 2 document.**

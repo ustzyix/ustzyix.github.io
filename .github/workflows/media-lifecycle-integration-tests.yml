@@ -65,11 +65,22 @@ jobs:
           expected_protected_files="$(printf '%s\n' \
             '.github/workflows/media-lifecycle.yml' \
             '.github/workflows/media-publication-preparation.yml')"
+          if [[ "$changed_protected_files" != "$expected_protected_files" ]]; then
+            echo "::error::Protected workflow changes differ from the two explicitly reviewed workflow boundaries."
+            printf '%s\n' "$changed_protected_files"
+            exit 1
+          fi
+          publication_workflow_blob="$(git rev-parse HEAD:.github/workflows/media-publication-preparation.yml)"
+          if [[ "$publication_workflow_blob" != "a7dd785fd94190f90f572b9baca7bb8f426906ba" ]]; then
+            echo "::error::Pre-existing Publication Preparation workflow differs from the reviewed candidate baseline."
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
           import { execFileSync } from 'node:child_process';
           import { readFileSync } from 'node:fs';
           const locked = execFileSync('git', ['show', process.env.EXPECTED_SOURCE_SHA + ':.github/workflows/media-lifecycle.yml'], { encoding: 'utf8' });
           const actual = readFileSync('.github/workflows/media-lifecycle.yml', 'utf8');
-          const trigger = `on:
+          const trigger = \`on:
             # Candidate-branch merge test: run the real Orchestrator only after a commit
             # lands on the protected Phase 3D candidate branch. Test-only pushes do not
             # match these paths, so the integration harness cannot trigger media work.
@@ -87,8 +98,8 @@ jobs:
                 - 'scripts/media-lifecycle-generate.mjs'
                 - 'scripts/media-publication-preparation.mjs'
                 - '.github/workflows/media-publication-preparation.yml'
-          `;
-          const expected = locked.replace('on:\n  pull_request:', trigger + '  pull_request:');
+          \`;
+          const expected = locked.replace('on:\\n  pull_request:', trigger + '  pull_request:');
           if (expected === locked || actual !== expected) {
             throw new Error('Orchestrator workflow differs beyond the exact candidate push-trigger addition.');
           }

@@ -208,6 +208,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          set +e
           mkdir -p .phase3e-full-suite
 
           run_stage() {

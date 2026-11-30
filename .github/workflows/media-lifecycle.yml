@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   resolve-source:
-    if: github.ref != 'refs/heads/main' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'phase-3e/integration-test-coverage')
+    if: github.ref != 'refs/heads/main' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.lock.outputs.source_sha }}

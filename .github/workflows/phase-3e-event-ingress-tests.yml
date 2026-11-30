@@ -35,14 +35,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p .phase3e-event-ingress
+          mkdir -p phase3e-event-ingress-results
           node --test --test-reporter=tap test/phase-3e-event-ingress.test.mjs \
-            | tee .phase3e-event-ingress/event-ingress.tap
+            | tee phase3e-event-ingress-results/event-ingress.tap
       - name: Upload isolated test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: phase-3e-event-ingress-test-results
-          path: .phase3e-event-ingress/
+          path: phase3e-event-ingress-results/
           if-no-files-found: warn
           retention-days: 7

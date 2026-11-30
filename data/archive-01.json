@@ -76,6 +76,21 @@
         "app": "Adobe Lightroom",
         "resolution": "2746 × 1545 (4.2 MP)"
       }
+    },
+    {
+      "file": "1000041493.jpg",
+      "title": "Tast -001",
+      "sub": "TAST CMS RUN 001",
+      "exif": {
+        "camera": "",
+        "captured": "",
+        "aperture": "",
+        "shutter": "",
+        "focal": "",
+        "iso": "",
+        "app": "",
+        "resolution": ""
+      }
     }
   ]
 }

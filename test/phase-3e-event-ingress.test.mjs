@@ -31,9 +31,9 @@ class FakeD1 {
               return { meta: { changes: 1 } };
             }
             if (sql.includes("UPDATE github_event_deliveries")) {
-              const [status, key] = values;
+              const key = values[0];
               const row = this.rows.get(key);
-              if (row) row.dispatch_status = status;
+              if (row) row.dispatch_status = sql.includes("dispatch_status = 'dispatched'") ? "dispatched" : "dispatch_failed";
               return { meta: { changes: row ? 1 : 0 } };
             }
             throw new Error("Unexpected D1 run statement: " + sql);

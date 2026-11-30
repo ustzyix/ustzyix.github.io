@@ -240,6 +240,7 @@ jobs:
             printf '125\n' > .phase3e-full-suite/playwright-tests.exit
           fi
           run_stage media-validation node scripts/validate-media.mjs
+          run_stage remote-media-verification bash -lc 'if grep -Eq "MEDIA_STORAGE_BASE_URL.*https://" data/media-storage.js; then node scripts/validate-media.mjs --verify-remote; else echo "Public R2 verification skipped: MEDIA_STORAGE_BASE_URL is not configured."; fi'
 
           node --input-type=module <<'NODE'
           import { readFile, writeFile } from 'node:fs/promises';
@@ -297,7 +298,7 @@ jobs:
             'node-tests', 'python-dependencies', 'og-image-validation', 'python-tests',
             'telemetry-validation', 'og-stub-validation', 'security-validation',
             'workflow-pin-validation', 'edge-proxy-validation', 'playwright-install',
-            'playwright-tests', 'media-validation'
+            'playwright-tests', 'media-validation', 'remote-media-verification'
           ];
           const stageResults = Object.fromEntries(await Promise.all(stages.map(async name => [name, await exitCode(name)])));
           const countsValid = [nodeCounts, pythonCounts, playwrightCounts].every(group =>
@@ -446,9 +447,9 @@ jobs:
               gitPush: false,
               productionDeployment: false,
               evidence: {
-                originalR2Read: 'Playwright test/e2e/smoke.spec.mjs requests the public R2 Preview and Original video URLs.',
+                originalR2Read: 'Playwright test/e2e/smoke.spec.mjs performs public HTTP GET playback checks for R2 Preview and Original; validate-media --verify-remote performs HTTP HEAD checks when configured.',
                 originalR2Modified: 'No R2 credentials or mutation command is configured in the Phase 3E workflow.',
-                r2Write: 'No R2 credentials, upload-previews, put-object, or Wrangler R2 command is configured.',
+                r2Write: 'Remote media verification uses HTTP HEAD only; the E2E uses public HTTP GET only. No R2 credentials, upload-previews, put-object, or Wrangler R2 command is configured.',
                 gitPush: 'No git push command is configured.',
                 productionDeployment: 'No deploy-pages or wrangler deploy command is configured.',
                 staticChecks: safetyChecks

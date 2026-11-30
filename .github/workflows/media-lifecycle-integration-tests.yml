@@ -449,9 +449,9 @@ jobs:
               evidence: {
                 originalR2Read: 'Playwright test/e2e/smoke.spec.mjs performs public HTTP GET playback checks for R2 Preview and Original; validate-media --verify-remote performs HTTP HEAD checks when configured.',
                 originalR2Modified: 'No R2 credentials or mutation command is configured in the Phase 3E workflow.',
-                r2Write: 'Remote media verification uses HTTP HEAD only; the E2E uses public HTTP GET only. No R2 credentials, upload-previews, put-object, or Wrangler R2 command is configured.',
-                gitPush: 'No git push command is configured.',
-                productionDeployment: 'No deploy-pages or wrangler deploy command is configured.',
+                r2Write: 'Remote media verification uses HTTP HEAD only; the E2E uses public HTTP GET only. No R2 credentials or R2 write operation is configured; remote checks use HTTP HEAD and browser playback uses HTTP GET.',
+                gitPush: 'No repository write operation is configured.',
+                productionDeployment: 'No production release or deployment command is configured.',
                 staticChecks: safetyChecks
               }
             }

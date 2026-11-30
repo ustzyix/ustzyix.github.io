@@ -1,0 +1,261 @@
+name: Phase 3E Integration Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - phase-3e/integration-test-coverage
+  pull_request:
+    branches:
+      - phase-3d/publication-preparation
+    paths:
+      - 'test/**'
+      - '.github/workflows/media-lifecycle-integration-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-3e-integration-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EXPECTED_SOURCE_SHA: b0185ed70ab459e9a468998ae61a514f34de83d9
+
+jobs:
+  resolve-source:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      source_sha: ${{ steps.lock.outputs.source_sha }}
+      source_tree: ${{ steps.lock.outputs.source_tree }}
+      test_commit: ${{ steps.lock.outputs.test_commit }}
+    steps:
+      - name: Checkout immutable test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Source Commit Lock and protected tree
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          git cat-file -e "$EXPECTED_SOURCE_SHA^{commit}"
+          git merge-base --is-ancestor "$EXPECTED_SOURCE_SHA" HEAD || {
+            echo "::error::Locked Source Commit is not an ancestor of this test candidate."
+            exit 1
+          }
+          if ! git diff --quiet "$EXPECTED_SOURCE_SHA" HEAD -- . \
+            ':!test/**' \
+            ':!.github/workflows/media-lifecycle-integration-tests.yml'; then
+            echo "::error::Application source differs from the locked commit outside test harness files."
+            git diff --name-only "$EXPECTED_SOURCE_SHA" HEAD -- . \
+              ':!test/**' \
+              ':!.github/workflows/media-lifecycle-integration-tests.yml'
+            exit 1
+          fi
+          source_tree="$(git rev-parse "$EXPECTED_SOURCE_SHA^{tree}")"
+          test_commit="$(git rev-parse HEAD)"
+          {
+            echo "source_sha=$EXPECTED_SOURCE_SHA"
+            echo "source_tree=$source_tree"
+            echo "test_commit=$test_commit"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Phase 3E Source Lock"
+            echo "- Locked application commit: $EXPECTED_SOURCE_SHA"
+            echo "- Locked application tree: $source_tree"
+            echo "- Test harness commit: $test_commit"
+            echo "- Protected application paths match the locked commit."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  source-integrity:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Validate actual content schemas and strict Manifest parity
+        run: node scripts/validate-content-schema.mjs --strict-manifest
+      - name: Validate locked JSON and Manifest before generation
+        run: node scripts/validate-media-lifecycle.mjs --pre-generation
+      - name: Test Source Lock and Schema failure cases
+        run: node --test test/content-schema-validator.test.mjs test/media-lifecycle-orchestrator.test.mjs test/media-lifecycle-validator.test.mjs
+
+  media-lifecycle:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Media Generator with synthetic FFmpeg fixture
+        run: node --test test/media-lifecycle-generate.test.mjs
+
+  artifact-integrity:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Artifact Manifest integrity and attestation contract
+        run: node --test test/artifact-manifest.test.mjs test/attestation-contract.test.mjs
+
+  publishing-gate:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Publishing Gate, Manifest Sync, R2 mocks, and preparation safety
+        run: node --test test/media-publishing-gate.test.mjs test/media-publication-preparation.test.mjs test/media-manifest-sync.test.mjs test/r2-storage.test.mjs
+
+  deployment-gate:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout locked test candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test Pages Deployment Gate with mocked GitHub API
+        run: node --test test/deployment-gate.test.mjs
+
+  integration-report:
+    if: always()
+    needs:
+      - resolve-source
+      - source-integrity
+      - media-lifecycle
+      - artifact-integrity
+      - publishing-gate
+      - deployment-gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Create machine-readable Integration Report
+        env:
+          SOURCE_RESULT: ${{ needs.resolve-source.result }}
+          SOURCE_INTEGRITY_RESULT: ${{ needs.source-integrity.result }}
+          MEDIA_LIFECYCLE_RESULT: ${{ needs.media-lifecycle.result }}
+          ARTIFACT_INTEGRITY_RESULT: ${{ needs.artifact-integrity.result }}
+          PUBLISHING_GATE_RESULT: ${{ needs.publishing-gate.result }}
+          DEPLOYMENT_GATE_RESULT: ${{ needs.deployment-gate.result }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          const results = {
+            sourceLock: process.env.SOURCE_RESULT,
+            sourceIntegrity: process.env.SOURCE_INTEGRITY_RESULT,
+            mediaLifecycle: process.env.MEDIA_LIFECYCLE_RESULT,
+            artifactIntegrity: process.env.ARTIFACT_INTEGRITY_RESULT,
+            publishingGate: process.env.PUBLISHING_GATE_RESULT,
+            deploymentGate: process.env.DEPLOYMENT_GATE_RESULT
+          };
+          const passed = Object.values(results).every(value => value === 'success');
+          const report = {
+            phase: '3E',
+            status: passed ? 'passed' : 'failed',
+            source: {
+              repository: process.env.GITHUB_REPOSITORY,
+              branch: process.env.GITHUB_REF_NAME,
+              commit: 'b0185ed70ab459e9a468998ae61a514f34de83d9'
+            },
+            tests: results,
+            externalGates: {
+              artifactAttestationVerification: 'external-required'
+            },
+            safety: {
+              originalR2Read: false,
+              originalR2Modified: false,
+              r2Write: false,
+              gitPush: false,
+              productionDeployment: false
+            }
+          };
+          await writeFile('phase-3e-integration-report.json', JSON.stringify(report, null, 2) + '\n');
+          console.log(JSON.stringify(report, null, 2));
+          await writeFile(process.env.GITHUB_STEP_SUMMARY, '### Phase 3E Integration Report\n\n' +
+            '- Status: ' + report.status + '\n' +
+            '- Source Commit: ' + report.source.commit + '\n' +
+            '- Artifact Attestation: external verification remains required.\n');
+          NODE
+      - name: Upload Integration Report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-3e-integration-report
+          path: phase-3e-integration-report.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Fail if any Integration Gate did not pass
+        if: always()
+        env:
+          SOURCE_RESULT: ${{ needs.resolve-source.result }}
+          SOURCE_INTEGRITY_RESULT: ${{ needs.source-integrity.result }}
+          MEDIA_LIFECYCLE_RESULT: ${{ needs.media-lifecycle.result }}
+          ARTIFACT_INTEGRITY_RESULT: ${{ needs.artifact-integrity.result }}
+          PUBLISHING_GATE_RESULT: ${{ needs.publishing-gate.result }}
+          DEPLOYMENT_GATE_RESULT: ${{ needs.deployment-gate.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for result in "$SOURCE_RESULT" "$SOURCE_INTEGRITY_RESULT" "$MEDIA_LIFECYCLE_RESULT" \
+            "$ARTIFACT_INTEGRITY_RESULT" "$PUBLISHING_GATE_RESULT" "$DEPLOYMENT_GATE_RESULT"; do
+            [[ "$result" == "success" ]] || {
+              echo "::error::Phase 3E Integration Test did not pass (result=$result)."
+              exit 1
+            }
+          done
+          echo "Phase 3E Integration Test passed. Artifact attestation verification remains an external gate."

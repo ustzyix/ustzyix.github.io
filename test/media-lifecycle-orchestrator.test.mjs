@@ -57,6 +57,15 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
     "SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}",
     "ref: ${{ needs.resolve-source.outputs.source_sha }}"
   ]) assert.ok(source.includes(fragment), "workflow missing " + fragment);
+  assert.ok(source.includes("push:\n    branches:\n      - phase-3d/publication-preparation"));
+  assert.ok(source.includes("'.github/workflows/media-lifecycle.yml'"));
+  const pushSection = source.split("  push:")[1]?.split("  pull_request:")[0] || "";
+  assert.ok(pushSection.includes("'data/projects.json'"));
+  assert.ok(!pushSection.includes("'test/**'"), "test-only commits must not launch media generation");
+  const integration = await readFile(new URL("../.github/workflows/media-lifecycle-integration-tests.yml", import.meta.url), "utf8");
+  assert.ok(integration.includes("Protected workflow changes differ from the two explicitly reviewed workflow boundaries."));
+  assert.ok(integration.includes("exact candidate push-trigger addition"));
+  assert.ok(integration.includes("a7dd785fd94190f90f572b9baca7bb8f426906ba"), "Publication Preparation workflow must remain at the reviewed candidate baseline");
   assert.ok(!source.includes("upload-all"));
   assert.ok(!source.includes("git push"));
   assert.ok(!source.includes("wrangler deploy"));
@@ -146,4 +155,13 @@ test("Media Plan requires and binds read-only R2 integrity evidence when enabled
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("Candidate push trigger is limited to media-relevant Candidate Branch commits", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/media-lifecycle.yml", import.meta.url), "utf8");
+  const push = workflow.split("  push:")[1]?.split("  pull_request:")[0] || "";
+  assert.ok(push.includes("phase-3d/publication-preparation"));
+  assert.ok(push.includes("'.github/workflows/media-lifecycle.yml'"));
+  assert.ok(!push.includes("'test/**'"));
+  assert.ok(!push.includes("main"));
 });

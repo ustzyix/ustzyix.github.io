@@ -57,8 +57,8 @@ test("Orchestrator workflow declares source-locked DAG, concurrency, cache and a
     "SOURCE_COMMIT: ${{ needs.resolve-source.outputs.source_sha }}",
     "ref: ${{ needs.resolve-source.outputs.source_sha }}"
   ]) assert.ok(source.includes(fragment), "workflow missing " + fragment);
-  assert.match(source, /push:\\n    branches:\\n      - phase-3d\\/publication-preparation/);
-  assert.match(source, /paths:[\\s\\S]*?\\.github\\/workflows\\/media-lifecycle\\.yml/);
+  assert.ok(source.includes("push:\\n    branches:\\n      - phase-3d/publication-preparation"));
+  assert.ok(source.includes("'.github/workflows/media-lifecycle.yml'"));
   const pushSection = source.split("  push:")[1]?.split("  pull_request:")[0] || "";
   assert.ok(pushSection.includes("'data/projects.json'"));
   assert.ok(!pushSection.includes("'test/**'"), "test-only commits must not launch media generation");

@@ -14,7 +14,7 @@ Report is a controlled evidence ledger. A test implementation or static assertio
 - Candidate Merge Artifact ID: `15348181882`
 - Candidate Merge Artifact SHA-256: `67dc7a2db45dec575d01a9edef02e894557c5c97dcbc7d69aba41f7e7f88a99a`
 - Source Lock validation PR: [#90](https://github.com/ustzyix/ustzyix.github.io/pull/90)
-- PR #90 latest observed head: `dadf3618d76be90fe6da9a2842a40a71d34d1e4c`
+- PR #90 latest observed head: `a5ed0f4e379d637c720388bdfa4b8b6e7267b219`
 - PR #90 base: `phase-3d/publication-preparation`
 - PR #90 remains Draft/Open/Unmerged.
 
@@ -41,7 +41,7 @@ The PR changes only these three paths relative to the Candidate Base:
 
 The Integration Test workflow adds a push trigger for the dedicated test branch. Test-only paths are not included in the Media Lifecycle Orchestrator push path filters.
 
-Latest observed PR head: `dadf3618d76be90fe6da9a2842a40a71d34d1e4c`.
+Latest observed PR head: `a5ed0f4e379d637c720388bdfa4b8b6e7267b219`.
 
 The GitHub connector used for this report returns PR-triggered workflow runs only. It returned no PR-triggered run for this head and no combined commit statuses. It does not expose the push-triggered run listing. Therefore, no successful Source Lock CI run is claimed here. The Actions page must be checked for the test branch and the run/job logs and artifacts recorded before accepting Source Lock validation.
 
